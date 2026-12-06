@@ -471,8 +471,8 @@ namespace Niobe
             bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
             double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : (isFsMini ? FULLSCREEN_WIDTH : COMPACT_WIDTH);
             double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : (isFsMini ? FULLSCREEN_HEIGHT : COMPACT_HEIGHT);
-            var widthAnim = new DoubleAnimation(startWidth, EXPANDED_WIDTH, duration) { EasingFunction = FluidEaseOut };
-            var heightAnim = new DoubleAnimation(startHeight, EXPANDED_HEIGHT, duration) { EasingFunction = FluidEaseOut };
+            var widthAnim = new DoubleAnimation(startWidth, _settings.ExpandedWidth, duration) { EasingFunction = FluidEaseOut };
+            var heightAnim = new DoubleAnimation(startHeight, _settings.ExpandedHeight, duration) { EasingFunction = FluidEaseOut };
 
             PillBorder.BeginAnimation(WidthProperty, widthAnim);
             PillBorder.BeginAnimation(HeightProperty, heightAnim);

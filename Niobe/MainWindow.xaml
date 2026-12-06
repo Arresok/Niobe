@@ -236,17 +236,20 @@
                         
                         <!-- ================= VIEW 1: MAIN HOME TAB (TWO COLUMNS) ================= -->
                         <Grid x:Name="MainTabView" Visibility="Visible">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition x:Name="MainCol0" Width="1.42*"/> <!-- Left: Media Player + Volume Card -->
-                                <ColumnDefinition x:Name="MainCol1" Width="1*"/>     <!-- Right: 2x3 Quick Action Tiles + VPN -->
+                                <ColumnDefinition x:Name="MainCol0" Width="1.42*"/> <!-- Left: Top + Bottom Block -->
+                                <ColumnDefinition x:Name="MainCol1" Width="1*"/>     <!-- Right: Top + Bottom Block -->
                             </Grid.ColumnDefinitions>
 
                             <!-- ================= LEFT COLUMN ================= -->
-                            <Grid x:Name="LeftColumnGrid" Grid.Column="0" Margin="0,0,10,0">
+                            <Grid x:Name="LeftColumnGrid" Grid.Row="0" Grid.Column="0" Margin="0,0,10,0">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition x:Name="LeftRow0" Height="*"/>    <!-- Player Card -->
-                                    <RowDefinition x:Name="LeftRow1" Height="Auto"/> <!-- Volume Card -->
-                                    <RowDefinition Height="Auto"/> <!-- Footer: Indicator + Niobe + Version -->
+                                    <RowDefinition x:Name="LeftRow0" Height="*"/>    <!-- Top Block -->
+                                    <RowDefinition x:Name="LeftRow1" Height="*"/>    <!-- Bottom Block -->
                                 </Grid.RowDefinitions>
 
                                 <!-- 1. Media Player Card with Ambient Glowing Gradient -->
@@ -326,8 +329,8 @@
                                                            Foreground="#8C7F87" FontSize="9.5" FontWeight="Bold" Margin="0,0,0,3"/>
                                                 
                                                 <!-- Track Title with Ping-Pong Marquee Function -->
-                                                <Border x:Name="ExpandedTitleContainer" Height="22" ClipToBounds="True" Margin="0,0,0,1" HorizontalAlignment="Left" MaxWidth="230">
-                                                    <Canvas x:Name="ExpandedTitleCanvas" Height="22" ClipToBounds="True" Width="230">
+                                                <Border x:Name="ExpandedTitleContainer" Height="22" ClipToBounds="True" Margin="0,0,0,1" HorizontalAlignment="Stretch">
+                                                    <Canvas x:Name="ExpandedTitleCanvas" Height="22" ClipToBounds="True">
                                                         <TextBlock x:Name="ExpandedTitle" Text="Midnight Drive" 
                                                                    Foreground="#FFFFFF" FontSize="15.5" FontWeight="Bold" 
                                                                    Canvas.Left="0" Canvas.Top="0" TextWrapping="NoWrap"/>
@@ -574,62 +577,21 @@
                                         </Border>
                                     </Grid>
                                 </Border>
-
-                                <!-- 3. Status Footer: Green Indicator + Niobe + Actual Version -->
-                                <Border Grid.Row="2" Margin="2,8,2,0">
-                                    <Grid VerticalAlignment="Center">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-
-                                        <!-- Left: Green Glowing Indicator + Niobe + Version -->
-                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <!-- Green Indicator Dot with Neon Glow -->
-                                            <Border Width="7" Height="7" CornerRadius="3.5" Background="#30D158" Margin="0,0,7,0" VerticalAlignment="Center">
-                                                <Border.Effect>
-                                                    <DropShadowEffect Color="#30D158" BlurRadius="6" ShadowDepth="0" Opacity="0.85"/>
-                                                </Border.Effect>
-                                            </Border>
-
-                                            <!-- Niobe Name -->
-                                            <TextBlock Text="Niobe" Foreground="#DCDCE0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
-
-                                            <!-- Version Badge -->
-                                            <Border Background="#16161A" BorderBrush="#25252C" BorderThickness="1" CornerRadius="6" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="NiobeVersionText" Text="v1.2.0" Foreground="#8E8E93" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            </Border>
-                                        </StackPanel>
-
-                                        <!-- Right: Status or Live Voice Mic Chip -->
-                                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border x:Name="ExpandedVoiceChip" Background="#14141A" BorderBrush="#262632" BorderThickness="1" 
-                                                    CornerRadius="6" Padding="6,2" Margin="0,0,8,0" Visibility="Collapsed">
-                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                    <Ellipse x:Name="ExpandedVoiceDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,5,0"/>
-                                                    <TextBlock x:Name="ExpandedVoiceText" Text="DC: Вкл" FontSize="9.5" FontWeight="SemiBold" Foreground="#30D158"/>
-                                                </StackPanel>
-                                            </Border>
-                                            <TextBlock Text="Активна" Foreground="#555558" FontSize="10" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Grid>
-                                </Border>
                             </Grid>
 
-                            <!-- ================= RIGHT COLUMN (QUICK TILES + HAPP VPN) ================= -->
-                            <Grid x:Name="RightColumnGrid" Grid.Column="1">
+                            <!-- ================= RIGHT COLUMN ================= -->
+                            <Grid x:Name="RightColumnGrid" Grid.Row="0" Grid.Column="1">
                                 <Grid.RowDefinitions>
-                                    <RowDefinition x:Name="RightRow0" Height="Auto"/>
+                                    <RowDefinition x:Name="RightRow0" Height="*"/>
                                     <RowDefinition x:Name="RightRow1" Height="*"/>
                                 </Grid.RowDefinitions>
 
                                 <!-- 1. 2x3 Quick Action Tiles Grid -->
                                 <Grid x:Name="QuickTilesGrid" Grid.Row="0">
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition x:Name="TileRow0" Height="*"/>
+                                        <RowDefinition x:Name="TileRow1" Height="*"/>
+                                        <RowDefinition x:Name="TileRow2" Height="*"/>
                                     </Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -637,14 +599,14 @@
                                     </Grid.ColumnDefinitions>
 
                                     <!-- Row 0: Область | Весь экран -->
-                                    <Button x:Name="TileCropBtn" Grid.Row="0" Grid.Column="0" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,3" Click="ActionCropArea_Click">
+                                    <Button x:Name="TileCropBtn" Grid.Row="0" Grid.Column="0" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,3" Click="ActionCropArea_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xE7A8;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#8EA2FF" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Область" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
 
-                                    <Button x:Name="TileFullScreenBtn" Grid.Row="0" Grid.Column="1" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,3" Click="ActionFullScreen_Click">
+                                    <Button x:Name="TileFullScreenBtn" Grid.Row="0" Grid.Column="1" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,3" Click="ActionFullScreen_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xE7F4;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#5AC8FA" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Весь экран" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
@@ -652,14 +614,14 @@
                                     </Button>
 
                                     <!-- Row 1: Текст с экрана | QR-код -->
-                                    <Button x:Name="TileOcrBtn" Grid.Row="1" Grid.Column="0" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,3" Click="ActionScreenText_Click">
+                                    <Button x:Name="TileOcrBtn" Grid.Row="1" Grid.Column="0" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,3" Click="ActionScreenText_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xE8C1;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#BF5AF2" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Текст с экрана" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
 
-                                    <Button x:Name="TileQrBtn" Grid.Row="1" Grid.Column="1" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,3" Click="ActionQrCode_Click">
+                                    <Button x:Name="TileQrBtn" Grid.Row="1" Grid.Column="1" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,3" Click="ActionQrCode_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xED14;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#30D158" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="QR-код" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
@@ -667,14 +629,14 @@
                                     </Button>
 
                                     <!-- Row 2: Запись экрана | Команда -->
-                                    <Button x:Name="RecordTileButton" Grid.Row="2" Grid.Column="0" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,0" Click="ActionScreenRecord_Click" ToolTip="Запись экрана или области (FFmpeg GPU)">
+                                    <Button x:Name="RecordTileButton" Grid.Row="2" Grid.Column="0" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,0" Click="ActionScreenRecord_Click" ToolTip="Запись экрана или области (FFmpeg GPU)">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock x:Name="RecordTileIcon" Text="&#xE7C8;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#FF453A" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock x:Name="RecordTileText" Text="Запись экрана" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
 
-                                    <Button x:Name="TileCommandBtn" Grid.Row="2" Grid.Column="1" Height="48" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,0" Click="ActionCommand_Click">
+                                    <Button x:Name="TileCommandBtn" Grid.Row="2" Grid.Column="1" MinHeight="30" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,0" Click="ActionCommand_Click">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBlock Text="&#xE721;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Width="18" TextAlignment="Center" Foreground="#FF6482" Margin="0,0,7,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Команда" FontSize="11.5" FontWeight="Medium" Foreground="#EAEAF0" VerticalAlignment="Center"/>
@@ -751,7 +713,7 @@
                                                         </StackPanel>
                                                     </Grid>
 
-                                                    <ScrollViewer x:Name="VpnServerScrollViewer" Grid.Row="1" MaxHeight="104"
+                                                    <ScrollViewer x:Name="VpnServerScrollViewer" Grid.Row="1"
                                                                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                         <StackPanel x:Name="VpnServerItemsPanel"/>
                                                     </ScrollViewer>
@@ -791,6 +753,42 @@
                                     </Grid>
                                 </Border>
                             </Grid>
+
+                            <!-- Global Status Footer spanning both columns -->
+                            <Border x:Name="StatusFooterBorder" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="2,8,2,0">
+                                <Grid VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left: Green Glowing Indicator + Niobe + Version -->
+                                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="7" Height="7" CornerRadius="3.5" Background="#30D158" Margin="0,0,7,0" VerticalAlignment="Center">
+                                            <Border.Effect>
+                                                <DropShadowEffect Color="#30D158" BlurRadius="6" ShadowDepth="0" Opacity="0.85"/>
+                                            </Border.Effect>
+                                        </Border>
+                                        <TextBlock Text="Niobe" Foreground="#DCDCE0" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        <Border Background="#16161A" BorderBrush="#25252C" BorderThickness="1" CornerRadius="6" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                            <TextBlock x:Name="NiobeVersionText" Text="v1.2.0" Foreground="#8E8E93" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- Right: Status or Live Voice Mic Chip -->
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="ExpandedVoiceChip" Background="#14141A" BorderBrush="#262632" BorderThickness="1" 
+                                                CornerRadius="6" Padding="6,2" Margin="0,0,8,0" Visibility="Collapsed">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Ellipse x:Name="ExpandedVoiceDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,5,0"/>
+                                                <TextBlock x:Name="ExpandedVoiceText" Text="DC: Вкл" FontSize="9.5" FontWeight="SemiBold" Foreground="#30D158"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <TextBlock Text="Активна" Foreground="#555558" FontSize="10" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
                         </Grid>
 
                         <!-- ================= VIEW 2: CLIPBOARD HISTORY TAB ================= -->
@@ -898,7 +896,7 @@
                     <Border Background="#DE0A0A0D" CornerRadius="26" MouseLeftButtonDown="CloseSourcesDialog_Click"/>
 
                     <!-- Mixer Dialog Container -->
-                    <Border Width="640" Height="360" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    <Border x:Name="SourcesMixerModalBorder" Width="640" Height="360" HorizontalAlignment="Center" VerticalAlignment="Center"
                             Background="#111115" BorderBrush="#262632" BorderThickness="1.2"
                             CornerRadius="20" Padding="18,14,18,16">
                         <Border.Effect>
@@ -941,7 +939,7 @@
                     <Border Background="#DE0A0A0D" CornerRadius="26" MouseLeftButtonDown="CloseSettingsDialog_Click"/>
 
                     <!-- Settings Modal Container -->
-                    <Border Width="660" Height="368" HorizontalAlignment="Center" VerticalAlignment="Center"
+                    <Border x:Name="SettingsModalBorder" Width="660" Height="368" HorizontalAlignment="Center" VerticalAlignment="Center"
                             Background="#111115" BorderBrush="#262632" BorderThickness="1.2"
                             CornerRadius="20" Padding="16,14,16,14">
                         <Border.Effect>

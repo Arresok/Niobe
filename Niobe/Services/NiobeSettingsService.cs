@@ -59,6 +59,13 @@ namespace Niobe.Services
         public bool SwapMainColumns { get; set; } = false;
         public bool SwapLeftBlocks { get; set; } = false;
         public bool SwapRightBlocks { get; set; } = false;
+        public List<string> MainBlockOrder { get; set; } = new();
+        public double ExpandedWidth { get; set; } = 710.0;
+        public double ExpandedHeight { get; set; } = 398.0;
+        public double MainColumnSplit { get; set; } = 0.59;
+        public double LeftRowSplit { get; set; } = 0.58;
+        public double RightRowSplit { get; set; } = 0.54;
+        public double QuickTileHeight { get; set; } = 48.0;
         public List<string> QuickTileOrder { get; set; } = new() { "crop", "fullscreen", "ocr", "qr", "record", "command" };
         public List<string> HiddenQuickTiles { get; set; } = new();
         public bool InterceptWinV { get; set; } = true;
@@ -153,7 +160,7 @@ namespace Niobe.Services
 
         public void ResetToDefaults()
         {
-            Current = new NiobeSettings();
+            Current = ClampSettings(new NiobeSettings());
             ApplyStartupRegistry(false);
             Save();
         }
@@ -288,6 +295,12 @@ namespace Niobe.Services
             "crop", "fullscreen", "ocr", "qr", "record", "command"
         };
 
+        // Slot 0: Left-Top, Slot 1: Right-Top, Slot 2: Left-Bottom, Slot 3: Right-Bottom
+        public static readonly string[] DefaultMainBlockOrder = new[]
+        {
+            "player", "tiles", "volume", "vpn"
+        };
+
         private static NiobeSettings ClampSettings(NiobeSettings s)
         {
             s.PanelOpacity = Math.Clamp(s.PanelOpacity, 0.70, 1.0);
@@ -300,6 +313,37 @@ namespace Niobe.Services
             s.RecordFps = s.RecordFps <= 30 ? 30 : 60;
             s.RecordMicGain = Math.Clamp(s.RecordMicGain, 0.5, 2.0);
             if (s.MonitorIndex < 0) s.MonitorIndex = 0;
+
+            s.ExpandedWidth = Math.Clamp(Math.Round(s.ExpandedWidth), 640.0, 900.0);
+            s.ExpandedHeight = Math.Clamp(Math.Round(s.ExpandedHeight), 360.0, 540.0);
+            s.MainColumnSplit = Math.Clamp(s.MainColumnSplit, 0.35, 0.70);
+            s.LeftRowSplit = Math.Clamp(s.LeftRowSplit, 0.30, 0.75);
+            s.RightRowSplit = Math.Clamp(s.RightRowSplit, 0.30, 0.75);
+            s.QuickTileHeight = Math.Clamp(Math.Round(s.QuickTileHeight), 36.0, 68.0);
+
+            if (s.MainBlockOrder == null || s.MainBlockOrder.Count == 0)
+            {
+                string lt = s.SwapLeftBlocks ? "volume" : "player";
+                string lb = s.SwapLeftBlocks ? "player" : "volume";
+                string rt = s.SwapRightBlocks ? "vpn" : "tiles";
+                string rb = s.SwapRightBlocks ? "tiles" : "vpn";
+                s.MainBlockOrder = s.SwapMainColumns
+                    ? new List<string> { rt, lt, rb, lb }
+                    : new List<string> { lt, rt, lb, rb };
+            }
+
+            var cleanedBlocks = new List<string>(DefaultMainBlockOrder.Length);
+            foreach (string id in s.MainBlockOrder)
+            {
+                if (Array.IndexOf(DefaultMainBlockOrder, id) >= 0 && !cleanedBlocks.Contains(id))
+                    cleanedBlocks.Add(id);
+            }
+            foreach (string defId in DefaultMainBlockOrder)
+            {
+                if (!cleanedBlocks.Contains(defId))
+                    cleanedBlocks.Add(defId);
+            }
+            s.MainBlockOrder = cleanedBlocks;
 
             s.QuickTileOrder ??= new List<string>();
             var cleanedOrder = new List<string>(DefaultQuickTileOrder.Length);

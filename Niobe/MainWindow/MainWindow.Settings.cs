@@ -18,6 +18,9 @@ namespace Niobe
     {
         #region Settings & Customization
 
+        private Action? _refreshBlockPreviewVisuals;
+        private bool _syncingLayoutSliders;
+
         private void ApplySettingsToUI()
         {
             _shimmerStaticApplied = false;
@@ -98,6 +101,7 @@ namespace Niobe
                 TimerHideButton.ToolTip = $"Скрыть Niobe на {_settings.HideTimerSeconds} сек.";
             }
 
+            ApplyWindowAndPanelDimensions();
             ApplyMainLayoutToUI();
 
             if (!_isHiddenForCapture && _isFullscreenMode && !_isExpanded)
@@ -225,6 +229,7 @@ namespace Niobe
         private void RenderSettingsCategory(int category)
         {
             if (SettingsContentContainer == null) return;
+            _refreshBlockPreviewVisuals = null;
             SettingsContentContainer.Children.Clear();
 
             switch (category)
@@ -528,8 +533,95 @@ namespace Niobe
                     break;
 
                 case 5: // Конструктор плиток и блоков
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РАСПОЛОЖЕНИЕ БЛОКОВ ГЛАВНОЙ ПАНЕЛИ"));
-                    SettingsContentContainer.Children.Add(CreateBlockLayoutBuilderCard());
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЗИЦИОНИРОВАНИЕ И ПРОПОРЦИИ БЛОКОВ (ПЕРЕТАЩИТЕ БЛОК ИЛИ ГРАНИЦУ)"));
+                    SettingsContentContainer.Children.Add(CreateBlockLayoutBuilderCard(
+                        out var updateColSlider, out var updateLeftSlider, out var updateRightSlider));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РАЗМЕРЫ ПАНЕЛИ И БЛОКОВ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Ширина раскрытой панели",
+                        "Общая ширина окна Niobe в развёрнутом виде",
+                        640, 900, _settings.ExpandedWidth,
+                        v => $"{Math.Round(v / 5.0) * 5:0} px",
+                        v =>
+                        {
+                            _settings.ExpandedWidth = Math.Round(v / 5.0) * 5.0;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Высота раскрытой панели",
+                        "Общая высота окна Niobe в развёрнутом виде",
+                        360, 540, _settings.ExpandedHeight,
+                        v => $"{Math.Round(v / 4.0) * 4:0} px",
+                        v =>
+                        {
+                            _settings.ExpandedHeight = Math.Round(v / 4.0) * 4.0;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+                    var colSliderRow = CreateSettingsSliderRowWithRef(
+                        "Ширина левой колонки",
+                        "Пропорция между левой и правой колонкой",
+                        35, 70, Math.Round(_settings.MainColumnSplit * 100.0),
+                        v => $"{Math.Round(v)}% / {100 - Math.Round(v)}%",
+                        v =>
+                        {
+                            if (_syncingLayoutSliders) return;
+                            _settings.MainColumnSplit = Math.Clamp(Math.Round(v) / 100.0, 0.35, 0.70);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                            _refreshBlockPreviewVisuals?.Invoke();
+                        },
+                        out var colSlider, out var colBadge);
+                    updateColSlider(colSlider, colBadge);
+                    SettingsContentContainer.Children.Add(colSliderRow);
+
+                    var leftSliderRow = CreateSettingsSliderRowWithRef(
+                        "Высота верхнего блока (слева)",
+                        "Соотношение высоты верхнего и нижнего блока в левой колонке",
+                        30, 75, Math.Round(_settings.LeftRowSplit * 100.0),
+                        v => $"{Math.Round(v)}% / {100 - Math.Round(v)}%",
+                        v =>
+                        {
+                            if (_syncingLayoutSliders) return;
+                            _settings.LeftRowSplit = Math.Clamp(Math.Round(v) / 100.0, 0.30, 0.75);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                            _refreshBlockPreviewVisuals?.Invoke();
+                        },
+                        out var leftSlider, out var leftBadge);
+                    updateLeftSlider(leftSlider, leftBadge);
+                    SettingsContentContainer.Children.Add(leftSliderRow);
+
+                    var rightSliderRow = CreateSettingsSliderRowWithRef(
+                        "Высота верхнего блока (справа)",
+                        "Соотношение высоты верхнего и нижнего блока в правой колонке",
+                        30, 75, Math.Round(_settings.RightRowSplit * 100.0),
+                        v => $"{Math.Round(v)}% / {100 - Math.Round(v)}%",
+                        v =>
+                        {
+                            if (_syncingLayoutSliders) return;
+                            _settings.RightRowSplit = Math.Clamp(Math.Round(v) / 100.0, 0.30, 0.75);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                            _refreshBlockPreviewVisuals?.Invoke();
+                        },
+                        out var rightSlider, out var rightBadge);
+                    updateRightSlider(rightSlider, rightBadge);
+                    SettingsContentContainer.Children.Add(rightSliderRow);
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Максимальная высота плиток",
+                        "Высота кнопок быстрых действий внутри блока «Плитки»",
+                        36, 68, _settings.QuickTileHeight,
+                        v => $"{Math.Round(v)} px",
+                        v =>
+                        {
+                            _settings.QuickTileHeight = Math.Round(v);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БЫСТРЫЕ ПЛИТКИ (ПЕРЕТАЩИТЕ ИЛИ ИЗМЕНИТЕ ПОРЯДОК)"));
                     SettingsContentContainer.Children.Add(CreateQuickTileBuilderGrid());
@@ -548,94 +640,153 @@ namespace Niobe
             }
         }
 
+        private void ApplyWindowAndPanelDimensions()
+        {
+            double targetWinW = Math.Max(780, _settings.ExpandedWidth + 70);
+            double targetWinH = Math.Max(460, _settings.ExpandedHeight + 62);
+
+            if (Math.Abs(Width - targetWinW) > 0.5) Width = targetWinW;
+            if (Math.Abs(Height - targetWinH) > 0.5) Height = targetWinH;
+
+            if (_isExpanded && PillBorder != null)
+            {
+                PillBorder.BeginAnimation(WidthProperty, null);
+                PillBorder.BeginAnimation(HeightProperty, null);
+                PillBorder.Width = _settings.ExpandedWidth;
+                PillBorder.Height = _settings.ExpandedHeight;
+            }
+
+            if (SettingsModalBorder != null)
+            {
+                SettingsModalBorder.Width = Math.Min(660, _settings.ExpandedWidth - 34);
+                SettingsModalBorder.Height = Math.Min(368, _settings.ExpandedHeight - 24);
+            }
+
+            if (SourcesMixerModalBorder != null)
+            {
+                SourcesMixerModalBorder.Width = Math.Min(640, _settings.ExpandedWidth - 44);
+                SourcesMixerModalBorder.Height = Math.Min(360, _settings.ExpandedHeight - 28);
+            }
+        }
+
+        private FrameworkElement? ResolveMainBlockElement(string id) => id switch
+        {
+            "player" => PlayerCardBorder,
+            "volume" => VolumeCardBorder,
+            "tiles" => QuickTilesGrid,
+            "vpn" => HappVpnCard,
+            _ => null
+        };
+
+        private static void PlaceBlockInColumn(FrameworkElement el, Grid targetCol, int row)
+        {
+            if (el.Parent is Panel oldParent && oldParent != targetCol)
+            {
+                oldParent.Children.Remove(el);
+            }
+            if (!targetCol.Children.Contains(el))
+            {
+                targetCol.Children.Add(el);
+            }
+            Grid.SetRow(el, row);
+            Grid.SetColumn(el, 0);
+            el.HorizontalAlignment = HorizontalAlignment.Stretch;
+            el.VerticalAlignment = VerticalAlignment.Stretch;
+        }
+
+        private static bool ApplyColumnRowSizing(
+            FrameworkElement? topEl,
+            FrameworkElement? botEl,
+            RowDefinition? row0,
+            RowDefinition? row1,
+            double topSplit)
+        {
+            bool topVis = topEl != null && topEl.Visibility == Visibility.Visible;
+            bool botVis = botEl != null && botEl.Visibility == Visibility.Visible;
+
+            if (row0 != null && row1 != null)
+            {
+                if (topVis && botVis)
+                {
+                    row0.Height = new GridLength(topSplit, GridUnitType.Star);
+                    row1.Height = new GridLength(1.0 - topSplit, GridUnitType.Star);
+                    topEl!.Margin = new Thickness(0);
+                    botEl!.Margin = new Thickness(0, 8, 0, 0);
+                }
+                else if (topVis)
+                {
+                    row0.Height = new GridLength(1.0, GridUnitType.Star);
+                    row1.Height = new GridLength(0);
+                    topEl!.Margin = new Thickness(0);
+                }
+                else if (botVis)
+                {
+                    row0.Height = new GridLength(0);
+                    row1.Height = new GridLength(1.0, GridUnitType.Star);
+                    botEl!.Margin = new Thickness(0);
+                }
+            }
+
+            return topVis || botVis;
+        }
+
         private void ApplyMainLayoutToUI()
         {
-            if (QuickTilesGrid == null || HappVpnCard == null || RightColumnGrid == null || LeftColumnGrid == null)
+            if (QuickTilesGrid == null || HappVpnCard == null || RightColumnGrid == null || LeftColumnGrid == null ||
+                PlayerCardBorder == null || VolumeCardBorder == null)
                 return;
 
-            bool showTiles = _settings.ShowQuickTiles;
-            bool showVpn = _settings.ShowHappVpn;
+            PlayerCardBorder.Visibility = Visibility.Visible;
+            VolumeCardBorder.Visibility = Visibility.Visible;
+            QuickTilesGrid.Visibility = _settings.ShowQuickTiles ? Visibility.Visible : Visibility.Collapsed;
+            HappVpnCard.Visibility = _settings.ShowHappVpn ? Visibility.Visible : Visibility.Collapsed;
 
-            QuickTilesGrid.Visibility = showTiles ? Visibility.Visible : Visibility.Collapsed;
-            HappVpnCard.Visibility = showVpn ? Visibility.Visible : Visibility.Collapsed;
+            var order = _settings.MainBlockOrder;
+            var leftTop = order.Count > 0 ? ResolveMainBlockElement(order[0]) : PlayerCardBorder;
+            var rightTop = order.Count > 1 ? ResolveMainBlockElement(order[1]) : QuickTilesGrid;
+            var leftBot = order.Count > 2 ? ResolveMainBlockElement(order[2]) : VolumeCardBorder;
+            var rightBot = order.Count > 3 ? ResolveMainBlockElement(order[3]) : HappVpnCard;
 
-            if (!showTiles && !showVpn)
+            if (leftTop != null) PlaceBlockInColumn(leftTop, LeftColumnGrid, 0);
+            if (leftBot != null) PlaceBlockInColumn(leftBot, LeftColumnGrid, 1);
+            if (rightTop != null) PlaceBlockInColumn(rightTop, RightColumnGrid, 0);
+            if (rightBot != null) PlaceBlockInColumn(rightBot, RightColumnGrid, 1);
+
+            bool hasLeft = ApplyColumnRowSizing(leftTop, leftBot, LeftRow0, LeftRow1, _settings.LeftRowSplit);
+            bool hasRight = ApplyColumnRowSizing(rightTop, rightBot, RightRow0, RightRow1, _settings.RightRowSplit);
+
+            if (hasLeft && hasRight)
             {
+                if (MainCol0 != null) MainCol0.Width = new GridLength(_settings.MainColumnSplit, GridUnitType.Star);
+                if (MainCol1 != null) MainCol1.Width = new GridLength(1.0 - _settings.MainColumnSplit, GridUnitType.Star);
+                LeftColumnGrid.Visibility = Visibility.Visible;
+                RightColumnGrid.Visibility = Visibility.Visible;
+                Grid.SetColumn(LeftColumnGrid, 0);
+                Grid.SetColumn(RightColumnGrid, 1);
+                LeftColumnGrid.Margin = new Thickness(0, 0, 10, 0);
+                RightColumnGrid.Margin = new Thickness(0);
+            }
+            else if (hasLeft)
+            {
+                if (MainCol0 != null) MainCol0.Width = new GridLength(1.0, GridUnitType.Star);
+                if (MainCol1 != null) MainCol1.Width = new GridLength(0);
+                LeftColumnGrid.Visibility = Visibility.Visible;
                 RightColumnGrid.Visibility = Visibility.Collapsed;
                 Grid.SetColumn(LeftColumnGrid, 0);
-                Grid.SetColumnSpan(LeftColumnGrid, 2);
                 LeftColumnGrid.Margin = new Thickness(0);
             }
-            else
+            else if (hasRight)
             {
+                if (MainCol0 != null) MainCol0.Width = new GridLength(0);
+                if (MainCol1 != null) MainCol1.Width = new GridLength(1.0, GridUnitType.Star);
+                LeftColumnGrid.Visibility = Visibility.Collapsed;
                 RightColumnGrid.Visibility = Visibility.Visible;
-                Grid.SetColumnSpan(LeftColumnGrid, 1);
-
-                if (_settings.SwapMainColumns)
-                {
-                    if (MainCol0 != null) MainCol0.Width = new GridLength(1.0, GridUnitType.Star);
-                    if (MainCol1 != null) MainCol1.Width = new GridLength(1.42, GridUnitType.Star);
-                    Grid.SetColumn(RightColumnGrid, 0);
-                    Grid.SetColumn(LeftColumnGrid, 1);
-                    RightColumnGrid.Margin = new Thickness(0, 0, 10, 0);
-                    LeftColumnGrid.Margin = new Thickness(0);
-                }
-                else
-                {
-                    if (MainCol0 != null) MainCol0.Width = new GridLength(1.42, GridUnitType.Star);
-                    if (MainCol1 != null) MainCol1.Width = new GridLength(1.0, GridUnitType.Star);
-                    Grid.SetColumn(LeftColumnGrid, 0);
-                    Grid.SetColumn(RightColumnGrid, 1);
-                    LeftColumnGrid.Margin = new Thickness(0, 0, 10, 0);
-                    RightColumnGrid.Margin = new Thickness(0);
-                }
-            }
-
-            if (PlayerCardBorder != null && VolumeCardBorder != null && LeftRow0 != null && LeftRow1 != null)
-            {
-                if (_settings.SwapLeftBlocks)
-                {
-                    LeftRow0.Height = GridLength.Auto;
-                    LeftRow1.Height = new GridLength(1, GridUnitType.Star);
-                    Grid.SetRow(VolumeCardBorder, 0);
-                    Grid.SetRow(PlayerCardBorder, 1);
-                    VolumeCardBorder.Margin = new Thickness(0);
-                    PlayerCardBorder.Margin = new Thickness(0, 8, 0, 0);
-                }
-                else
-                {
-                    LeftRow0.Height = new GridLength(1, GridUnitType.Star);
-                    LeftRow1.Height = GridLength.Auto;
-                    Grid.SetRow(PlayerCardBorder, 0);
-                    Grid.SetRow(VolumeCardBorder, 1);
-                    PlayerCardBorder.Margin = new Thickness(0);
-                    VolumeCardBorder.Margin = new Thickness(0, 8, 0, 0);
-                }
-            }
-
-            if (RightRow0 != null && RightRow1 != null)
-            {
-                if (_settings.SwapRightBlocks && showTiles && showVpn)
-                {
-                    RightRow0.Height = new GridLength(1, GridUnitType.Star);
-                    RightRow1.Height = GridLength.Auto;
-                    Grid.SetRow(HappVpnCard, 0);
-                    Grid.SetRow(QuickTilesGrid, 1);
-                    HappVpnCard.Margin = new Thickness(0);
-                    QuickTilesGrid.Margin = new Thickness(0, 8, 0, 0);
-                }
-                else
-                {
-                    RightRow0.Height = GridLength.Auto;
-                    RightRow1.Height = new GridLength(1, GridUnitType.Star);
-                    Grid.SetRow(QuickTilesGrid, 0);
-                    Grid.SetRow(HappVpnCard, 1);
-                    QuickTilesGrid.Margin = new Thickness(0);
-                    HappVpnCard.Margin = showTiles ? new Thickness(0, 8, 0, 0) : new Thickness(0);
-                }
+                Grid.SetColumn(RightColumnGrid, 1);
+                RightColumnGrid.Margin = new Thickness(0);
             }
 
             ApplyQuickTilesLayout();
+            _expandedTitleMarqueeDebounceTimer.Start();
         }
 
         private void ApplyQuickTilesLayout()
@@ -670,6 +821,14 @@ namespace Niobe
 
             int count = visibleTiles.Count;
             int totalRows = (count + 1) / 2;
+            var rowDefs = new[] { TileRow0, TileRow1, TileRow2 };
+            for (int r = 0; r < rowDefs.Length; r++)
+            {
+                if (rowDefs[r] != null)
+                {
+                    rowDefs[r]!.Height = r < totalRows ? new GridLength(1.0, GridUnitType.Star) : new GridLength(0);
+                }
+            }
 
             for (int i = 0; i < count; i++)
             {
@@ -677,6 +836,10 @@ namespace Niobe
                 int row = i / 2;
                 int col = i % 2;
                 bool isLastOdd = (i == count - 1) && (count % 2 == 1);
+
+                btn.Height = double.NaN;
+                btn.MinHeight = 30;
+                btn.MaxHeight = _settings.QuickTileHeight;
 
                 Grid.SetRow(btn, row);
                 Grid.SetColumn(btn, col);
@@ -776,107 +939,364 @@ namespace Niobe
             return card;
         }
 
-        private UIElement CreateBlockLayoutBuilderCard()
+        private UIElement CreateBlockLayoutBuilderCard(
+            out Action<Slider, TextBlock> bindColSlider,
+            out Action<Slider, TextBlock> bindLeftSlider,
+            out Action<Slider, TextBlock> bindRightSlider)
         {
+            Slider? colSliderRef = null; TextBlock? colBadgeRef = null;
+            Slider? leftSliderRef = null; TextBlock? leftBadgeRef = null;
+            Slider? rightSliderRef = null; TextBlock? rightBadgeRef = null;
+
+            bindColSlider = (s, b) => { colSliderRef = s; colBadgeRef = b; };
+            bindLeftSlider = (s, b) => { leftSliderRef = s; leftBadgeRef = b; };
+            bindRightSlider = (s, b) => { rightSliderRef = s; rightBadgeRef = b; };
+
             var card = CreateSettingsCardContainer();
             var outer = new StackPanel();
 
-            // Live 2-Column Schematic Preview
-            var previewGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
-            previewGrid.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(_settings.SwapMainColumns ? 1.0 : 1.42, GridUnitType.Star)
-            });
-            previewGrid.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(_settings.SwapMainColumns ? 1.42 : 1.0, GridUnitType.Star)
-            });
+            // 3x3 interactive stage: Col0 (left blocks) | Col1 (vertical splitter) | Col2 (right blocks)
+            var stage = new Grid { Height = 152, Margin = new Thickness(0, 0, 0, 8), Background = Brushes.Transparent };
+            var col0Def = new ColumnDefinition { Width = new GridLength(_settings.MainColumnSplit, GridUnitType.Star) };
+            var colSplitDef = new ColumnDefinition { Width = new GridLength(10) };
+            var col1Def = new ColumnDefinition { Width = new GridLength(1.0 - _settings.MainColumnSplit, GridUnitType.Star) };
+            stage.ColumnDefinitions.Add(col0Def);
+            stage.ColumnDefinitions.Add(colSplitDef);
+            stage.ColumnDefinitions.Add(col1Def);
 
-            Border MakeMiniBlock(string icon, string label, Color tint, double height) =>
-                new()
+            var leftGrid = new Grid();
+            var lRow0Def = new RowDefinition { Height = new GridLength(_settings.LeftRowSplit, GridUnitType.Star) };
+            var lSplitDef = new RowDefinition { Height = new GridLength(10) };
+            var lRow1Def = new RowDefinition { Height = new GridLength(1.0 - _settings.LeftRowSplit, GridUnitType.Star) };
+            leftGrid.RowDefinitions.Add(lRow0Def);
+            leftGrid.RowDefinitions.Add(lSplitDef);
+            leftGrid.RowDefinitions.Add(lRow1Def);
+            Grid.SetColumn(leftGrid, 0);
+            stage.Children.Add(leftGrid);
+
+            var rightGrid = new Grid();
+            var rRow0Def = new RowDefinition { Height = new GridLength(_settings.RightRowSplit, GridUnitType.Star) };
+            var rSplitDef = new RowDefinition { Height = new GridLength(10) };
+            var rRow1Def = new RowDefinition { Height = new GridLength(1.0 - _settings.RightRowSplit, GridUnitType.Star) };
+            rightGrid.RowDefinitions.Add(rRow0Def);
+            rightGrid.RowDefinitions.Add(rSplitDef);
+            rightGrid.RowDefinitions.Add(rRow1Def);
+            Grid.SetColumn(rightGrid, 2);
+            stage.Children.Add(rightGrid);
+
+            (string Icon, string Label, Color Tint, bool Visible) DescribeBlock(string id) => id switch
+            {
+                "player" => ("\uEC4F", "Медиаплеер", Color.FromRgb(142, 162, 255), true),
+                "volume" => ("\uE995", "Громкость", Color.FromRgb(90, 200, 250), true),
+                "tiles" => ("\uE80A", "Плитки", Color.FromRgb(191, 90, 242), _settings.ShowQuickTiles),
+                "vpn" => ("\uE83D", "HAPP VPN", Color.FromRgb(48, 209, 88), _settings.ShowHappVpn),
+                _ => ("\uE80A", id, Colors.White, true)
+            };
+
+            var normalSlotBg = UiBrushes.Get(14, 14, 19);
+            var normalSlotBorder = UiBrushes.Get(40, 40, 56);
+            var activeSlotBorder = UiBrushes.Get(_userAccentColor);
+            var splitIdleBrush = UiBrushes.Get(52, 52, 70);
+            var splitHotBrush = UiBrushes.Get(_userAccentColor);
+
+            var slots = new List<(int Index, Border Card, TextBlock SizeBadge, bool Visible)>(4);
+
+            for (int i = 0; i < 4; i++)
+            {
+                string id = i < _settings.MainBlockOrder.Count ? _settings.MainBlockOrder[i] : NiobeSettingsService.DefaultMainBlockOrder[i];
+                var info = DescribeBlock(id);
+
+                var sizeBadge = new TextBlock
                 {
-                    Height = height,
-                    CornerRadius = new CornerRadius(7),
-                    Background = UiBrushes.Get(14, 14, 19),
-                    BorderBrush = UiBrushes.Get(38, 38, 52),
-                    BorderThickness = new Thickness(1),
-                    Padding = new Thickness(8, 0, 8, 0),
-                    Child = new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center,
-                        Children =
-                        {
-                            new TextBlock
-                            {
-                                Text = icon,
-                                FontFamily = UiBrushes.FluentIconFont,
-                                FontSize = 11,
-                                Foreground = UiBrushes.Get(tint),
-                                Margin = new Thickness(0, 0, 6, 0),
-                                VerticalAlignment = VerticalAlignment.Center
-                            },
-                            new TextBlock
-                            {
-                                Text = label,
-                                FontSize = 10,
-                                FontWeight = FontWeights.SemiBold,
-                                Foreground = UiBrushes.Get(220, 220, 232),
-                                VerticalAlignment = VerticalAlignment.Center
-                            }
-                        }
-                    }
+                    FontSize = 9,
+                    Foreground = UiBrushes.Get(134, 134, 152),
+                    HorizontalAlignment = HorizontalAlignment.Center
                 };
 
-            var mediaColStack = new StackPanel();
-            var pMini = MakeMiniBlock("\uEC4F", "Медиаплеер", Color.FromRgb(142, 162, 255), 34);
-            var vMini = MakeMiniBlock("\uE995", "Громкость", Color.FromRgb(90, 200, 250), 28);
-            if (_settings.SwapLeftBlocks)
-            {
-                vMini.Margin = new Thickness(0, 0, 0, 4);
-                mediaColStack.Children.Add(vMini);
-                mediaColStack.Children.Add(pMini);
-            }
-            else
-            {
-                pMini.Margin = new Thickness(0, 0, 0, 4);
-                mediaColStack.Children.Add(pMini);
-                mediaColStack.Children.Add(vMini);
+                var labelStack = new StackPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var titleRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+                titleRow.Children.Add(new TextBlock
+                {
+                    Text = info.Icon,
+                    FontFamily = UiBrushes.FluentIconFont,
+                    FontSize = 11.5,
+                    Foreground = UiBrushes.Get(info.Tint),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                titleRow.Children.Add(new TextBlock
+                {
+                    Text = info.Visible ? info.Label : $"{info.Label} (скрыт)",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = info.Visible ? UiBrushes.Get(228, 228, 240) : UiBrushes.Get(120, 120, 138),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                labelStack.Children.Add(titleRow);
+                labelStack.Children.Add(sizeBadge);
+
+                var miniCard = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Background = normalSlotBg,
+                    BorderBrush = normalSlotBorder,
+                    BorderThickness = new Thickness(1),
+                    Opacity = info.Visible ? 1.0 : 0.45,
+                    Padding = new Thickness(6, 4, 6, 4),
+                    Cursor = Cursors.SizeAll,
+                    ToolTip = "Перетащите на другой блок, чтобы поменять местами",
+                    Child = labelStack
+                };
+
+                Grid parentCol = (i % 2 == 0) ? leftGrid : rightGrid;
+                int targetRow = (i < 2) ? 0 : 2;
+                Grid.SetRow(miniCard, targetRow);
+                parentCol.Children.Add(miniCard);
+                slots.Add((i, miniCard, sizeBadge, info.Visible));
             }
 
-            var toolsColStack = new StackPanel();
-            var tMini = MakeMiniBlock("\uE80A", "Плитки", Color.FromRgb(191, 90, 242), 34);
-            var vpnMini = MakeMiniBlock("\uE705", "HAPP VPN", Color.FromRgb(48, 209, 88), 28);
-            if (_settings.SwapRightBlocks)
+            void RefreshPreviewVisuals()
             {
-                vpnMini.Margin = new Thickness(0, 0, 0, 4);
-                toolsColStack.Children.Add(vpnMini);
-                toolsColStack.Children.Add(tMini);
+                col0Def.Width = new GridLength(_settings.MainColumnSplit, GridUnitType.Star);
+                col1Def.Width = new GridLength(1.0 - _settings.MainColumnSplit, GridUnitType.Star);
+                lRow0Def.Height = new GridLength(_settings.LeftRowSplit, GridUnitType.Star);
+                lRow1Def.Height = new GridLength(1.0 - _settings.LeftRowSplit, GridUnitType.Star);
+                rRow0Def.Height = new GridLength(_settings.RightRowSplit, GridUnitType.Star);
+                rRow1Def.Height = new GridLength(1.0 - _settings.RightRowSplit, GridUnitType.Star);
+
+                int lw = (int)Math.Round(_settings.MainColumnSplit * 100);
+                int rw = 100 - lw;
+                int lt = (int)Math.Round(_settings.LeftRowSplit * 100);
+                int lb = 100 - lt;
+                int rt = (int)Math.Round(_settings.RightRowSplit * 100);
+                int rb = 100 - rt;
+
+                if (slots.Count == 4)
+                {
+                    slots[0].SizeBadge.Text = $"{lw}% × {lt}%";
+                    slots[1].SizeBadge.Text = $"{rw}% × {rt}%";
+                    slots[2].SizeBadge.Text = $"{lw}% × {lb}%";
+                    slots[3].SizeBadge.Text = $"{rw}% × {rb}%";
+                }
             }
-            else
+            _refreshBlockPreviewVisuals = RefreshPreviewVisuals;
+            RefreshPreviewVisuals();
+
+            void SyncBoundSliders()
             {
-                tMini.Margin = new Thickness(0, 0, 0, 4);
-                toolsColStack.Children.Add(tMini);
-                toolsColStack.Children.Add(vpnMini);
+                _syncingLayoutSliders = true;
+                try
+                {
+                    if (colSliderRef != null && colBadgeRef != null)
+                    {
+                        double pct = Math.Round(_settings.MainColumnSplit * 100);
+                        colSliderRef.Value = pct;
+                        colBadgeRef.Text = $"{pct:0}% / {100 - pct:0}%";
+                    }
+                    if (leftSliderRef != null && leftBadgeRef != null)
+                    {
+                        double pct = Math.Round(_settings.LeftRowSplit * 100);
+                        leftSliderRef.Value = pct;
+                        leftBadgeRef.Text = $"{pct:0}% / {100 - pct:0}%";
+                    }
+                    if (rightSliderRef != null && rightBadgeRef != null)
+                    {
+                        double pct = Math.Round(_settings.RightRowSplit * 100);
+                        rightSliderRef.Value = pct;
+                        rightBadgeRef.Text = $"{pct:0}% / {100 - pct:0}%";
+                    }
+                }
+                finally
+                {
+                    _syncingLayoutSliders = false;
+                }
             }
 
-            if (_settings.SwapMainColumns)
+            // Draggable Vertical Column Splitter
+            var colPill = new Border { Width = 3, Height = 36, CornerRadius = new CornerRadius(1.5), Background = splitIdleBrush };
+            var colThumb = new Border
             {
-                toolsColStack.Margin = new Thickness(0, 0, 6, 0);
-                Grid.SetColumn(toolsColStack, 0);
-                Grid.SetColumn(mediaColStack, 1);
-            }
-            else
+                Background = Brushes.Transparent,
+                Cursor = Cursors.SizeWE,
+                ToolTip = "Потяните влево / вправо для изменения ширины колонок",
+                Child = colPill
+            };
+            Grid.SetColumn(colThumb, 1);
+            stage.Children.Add(colThumb);
+
+            bool draggingColSplit = false;
+            colThumb.MouseEnter += (s, e) => colPill.Background = splitHotBrush;
+            colThumb.MouseLeave += (s, e) => { if (!draggingColSplit) colPill.Background = splitIdleBrush; };
+            colThumb.MouseLeftButtonDown += (s, e) =>
             {
-                mediaColStack.Margin = new Thickness(0, 0, 6, 0);
-                Grid.SetColumn(mediaColStack, 0);
-                Grid.SetColumn(toolsColStack, 1);
+                e.Handled = true;
+                draggingColSplit = true;
+                colPill.Background = splitHotBrush;
+                Mouse.Capture(colThumb);
+            };
+            colThumb.MouseMove += (s, e) =>
+            {
+                if (!draggingColSplit || e.LeftButton != MouseButtonState.Pressed) return;
+                double w = Math.Max(1.0, stage.ActualWidth - 10.0);
+                double x = e.GetPosition(stage).X - 5.0;
+                _settings.MainColumnSplit = Math.Clamp(Math.Round((x / w) * 100.0) / 100.0, 0.35, 0.70);
+                RefreshPreviewVisuals();
+                SyncBoundSliders();
+                ApplyMainLayoutToUI();
+            };
+            colThumb.MouseLeftButtonUp += (s, e) =>
+            {
+                if (!draggingColSplit) return;
+                draggingColSplit = false;
+                colPill.Background = colThumb.IsMouseOver ? splitHotBrush : splitIdleBrush;
+                if (Mouse.Captured == colThumb) Mouse.Capture(null);
+                _settingsService.Save();
+                e.Handled = true;
+            };
+
+            void AttachRowSplitter(Grid targetCol, bool isLeftCol)
+            {
+                var rPill = new Border { Width = 36, Height = 3, CornerRadius = new CornerRadius(1.5), Background = splitIdleBrush };
+                var rThumb = new Border
+                {
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.SizeNS,
+                    ToolTip = "Потяните вверх / вниз для изменения высоты блоков в колонке",
+                    Child = rPill
+                };
+                Grid.SetRow(rThumb, 1);
+                targetCol.Children.Add(rThumb);
+
+                bool dragging = false;
+                rThumb.MouseEnter += (s, e) => rPill.Background = splitHotBrush;
+                rThumb.MouseLeave += (s, e) => { if (!dragging) rPill.Background = splitIdleBrush; };
+                rThumb.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    dragging = true;
+                    rPill.Background = splitHotBrush;
+                    Mouse.Capture(rThumb);
+                };
+                rThumb.MouseMove += (s, e) =>
+                {
+                    if (!dragging || e.LeftButton != MouseButtonState.Pressed) return;
+                    double h = Math.Max(1.0, targetCol.ActualHeight - 10.0);
+                    double y = e.GetPosition(targetCol).Y - 5.0;
+                    double split = Math.Clamp(Math.Round((y / h) * 100.0) / 100.0, 0.30, 0.75);
+                    if (isLeftCol) _settings.LeftRowSplit = split;
+                    else _settings.RightRowSplit = split;
+                    RefreshPreviewVisuals();
+                    SyncBoundSliders();
+                    ApplyMainLayoutToUI();
+                };
+                rThumb.MouseLeftButtonUp += (s, e) =>
+                {
+                    if (!dragging) return;
+                    dragging = false;
+                    rPill.Background = rThumb.IsMouseOver ? splitHotBrush : splitIdleBrush;
+                    if (Mouse.Captured == rThumb) Mouse.Capture(null);
+                    _settingsService.Save();
+                    e.Handled = true;
+                };
             }
 
-            previewGrid.Children.Add(mediaColStack);
-            previewGrid.Children.Add(toolsColStack);
-            outer.Children.Add(previewGrid);
+            AttachRowSplitter(leftGrid, true);
+            AttachRowSplitter(rightGrid, false);
+
+            // Drag-and-drop block swapper across all 4 slots
+            int dragSrc = -1;
+            int dragDst = -1;
+            Point dragStart = default;
+            bool isBlockDragging = false;
+
+            int HitTestMainSlot(Point ptInStage)
+            {
+                foreach (var sl in slots)
+                {
+                    try
+                    {
+                        Point tl = sl.Card.TranslatePoint(new Point(0, 0), stage);
+                        var rect = new Rect(tl, new Size(sl.Card.ActualWidth, sl.Card.ActualHeight));
+                        if (rect.Contains(ptInStage)) return sl.Index;
+                    }
+                    catch { }
+                }
+                return -1;
+            }
+
+            void ResetBlockSlotBorders()
+            {
+                foreach (var sl in slots)
+                {
+                    sl.Card.BorderBrush = normalSlotBorder;
+                    sl.Card.BorderThickness = new Thickness(1);
+                    sl.Card.Opacity = sl.Visible ? 1.0 : 0.45;
+                }
+            }
+
+            stage.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                int hit = HitTestMainSlot(e.GetPosition(stage));
+                if (hit >= 0)
+                {
+                    dragSrc = hit;
+                    dragDst = hit;
+                    dragStart = e.GetPosition(stage);
+                    isBlockDragging = false;
+                }
+            };
+
+            stage.PreviewMouseMove += (s, e) =>
+            {
+                if (dragSrc < 0 || e.LeftButton != MouseButtonState.Pressed) return;
+                Point pos = e.GetPosition(stage);
+                if (!isBlockDragging && (pos - dragStart).Length > 6.0)
+                {
+                    isBlockDragging = true;
+                    Mouse.Capture(stage, CaptureMode.SubTree);
+                }
+                if (!isBlockDragging) return;
+
+                dragDst = HitTestMainSlot(pos);
+                foreach (var sl in slots)
+                {
+                    bool src = sl.Index == dragSrc;
+                    bool dst = sl.Index == dragDst && dragDst != dragSrc;
+                    sl.Card.BorderBrush = (src || dst) ? activeSlotBorder : normalSlotBorder;
+                    sl.Card.BorderThickness = new Thickness(dst ? 2.0 : 1.0);
+                    sl.Card.Opacity = src ? 0.65 : (sl.Visible ? 1.0 : 0.45);
+                }
+            };
+
+            stage.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                if (dragSrc < 0) return;
+                int src = dragSrc;
+                int dst = dragDst;
+                bool wasDrag = isBlockDragging;
+                dragSrc = -1;
+                dragDst = -1;
+                isBlockDragging = false;
+
+                if (Mouse.Captured == stage) Mouse.Capture(null);
+                ResetBlockSlotBorders();
+
+                if (wasDrag && dst >= 0 && dst != src && _settings.MainBlockOrder.Count == 4)
+                {
+                    (_settings.MainBlockOrder[src], _settings.MainBlockOrder[dst]) =
+                        (_settings.MainBlockOrder[dst], _settings.MainBlockOrder[src]);
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                    e.Handled = true;
+                }
+            };
+
+            outer.Children.Add(stage);
 
             // Control Action Pills
             var controls = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -929,11 +1349,37 @@ namespace Niobe
                 controls.Children.Add(b);
             }
 
-            AddActionPill("\uE8AB", "Колонки (Л/П)", _settings.SwapMainColumns, () => _settings.SwapMainColumns = !_settings.SwapMainColumns);
-            AddActionPill("\uE74A", "Плеер / Звук", _settings.SwapLeftBlocks, () => _settings.SwapLeftBlocks = !_settings.SwapLeftBlocks);
-            AddActionPill("\uE74A", "Плитки / VPN", _settings.SwapRightBlocks, () => _settings.SwapRightBlocks = !_settings.SwapRightBlocks);
-            AddActionPill("\uE72C", "Сбросить макет", false, () =>
+            AddActionPill("\uE8AB", "Колонки (Л/П)", false, () =>
             {
+                if (_settings.MainBlockOrder.Count == 4)
+                {
+                    (_settings.MainBlockOrder[0], _settings.MainBlockOrder[1]) = (_settings.MainBlockOrder[1], _settings.MainBlockOrder[0]);
+                    (_settings.MainBlockOrder[2], _settings.MainBlockOrder[3]) = (_settings.MainBlockOrder[3], _settings.MainBlockOrder[2]);
+                }
+                _settings.MainColumnSplit = Math.Clamp(1.0 - _settings.MainColumnSplit, 0.35, 0.70);
+                (_settings.LeftRowSplit, _settings.RightRowSplit) = (_settings.RightRowSplit, _settings.LeftRowSplit);
+            });
+            AddActionPill("\uE74A", "Слева (В/Н)", false, () =>
+            {
+                if (_settings.MainBlockOrder.Count == 4)
+                    (_settings.MainBlockOrder[0], _settings.MainBlockOrder[2]) = (_settings.MainBlockOrder[2], _settings.MainBlockOrder[0]);
+                _settings.LeftRowSplit = Math.Clamp(1.0 - _settings.LeftRowSplit, 0.30, 0.75);
+            });
+            AddActionPill("\uE74A", "Справа (В/Н)", false, () =>
+            {
+                if (_settings.MainBlockOrder.Count == 4)
+                    (_settings.MainBlockOrder[1], _settings.MainBlockOrder[3]) = (_settings.MainBlockOrder[3], _settings.MainBlockOrder[1]);
+                _settings.RightRowSplit = Math.Clamp(1.0 - _settings.RightRowSplit, 0.30, 0.75);
+            });
+            AddActionPill("\uE72C", "Сбросить макет и размеры", false, () =>
+            {
+                _settings.MainBlockOrder = new List<string>(NiobeSettingsService.DefaultMainBlockOrder);
+                _settings.ExpandedWidth = 710.0;
+                _settings.ExpandedHeight = 398.0;
+                _settings.MainColumnSplit = 0.59;
+                _settings.LeftRowSplit = 0.58;
+                _settings.RightRowSplit = 0.54;
+                _settings.QuickTileHeight = 48.0;
                 _settings.SwapMainColumns = false;
                 _settings.SwapLeftBlocks = false;
                 _settings.SwapRightBlocks = false;
@@ -2183,7 +2629,19 @@ namespace Niobe
             double max,
             double current,
             Func<double, string> formatter,
-            Action<double> onChanged)
+            Action<double> onChanged) =>
+            CreateSettingsSliderRowWithRef(title, subtitle, min, max, current, formatter, onChanged, out _, out _);
+
+        private UIElement CreateSettingsSliderRowWithRef(
+            string title,
+            string subtitle,
+            double min,
+            double max,
+            double current,
+            Func<double, string> formatter,
+            Action<double> onChanged,
+            out Slider sliderOut,
+            out TextBlock valueBadgeOut)
         {
             var card = CreateSettingsCardContainer();
             var outer = new StackPanel();
@@ -2236,6 +2694,8 @@ namespace Niobe
             };
             outer.Children.Add(slider);
 
+            sliderOut = slider;
+            valueBadgeOut = valueBadge;
             card.Child = outer;
             return card;
         }
