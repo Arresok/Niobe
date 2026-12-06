@@ -694,8 +694,19 @@ namespace Niobe
             el.VerticalAlignment = VerticalAlignment.Stretch;
         }
 
+        private static double GetBlockMinHeight(string id) => id switch
+        {
+            "player" => 106.0,
+            "volume" => 84.0,
+            "tiles" => 92.0,
+            "vpn" => 90.0,
+            _ => 80.0
+        };
+
         private static bool ApplyColumnRowSizing(
+            string topId,
             FrameworkElement? topEl,
+            string botId,
             FrameworkElement? botEl,
             RowDefinition? row0,
             RowDefinition? row1,
@@ -708,6 +719,8 @@ namespace Niobe
             {
                 if (topVis && botVis)
                 {
+                    row0.MinHeight = GetBlockMinHeight(topId);
+                    row1.MinHeight = GetBlockMinHeight(botId);
                     row0.Height = new GridLength(topSplit, GridUnitType.Star);
                     row1.Height = new GridLength(1.0 - topSplit, GridUnitType.Star);
                     topEl!.Margin = new Thickness(0);
@@ -715,15 +728,24 @@ namespace Niobe
                 }
                 else if (topVis)
                 {
+                    row0.MinHeight = 0;
+                    row1.MinHeight = 0;
                     row0.Height = new GridLength(1.0, GridUnitType.Star);
                     row1.Height = new GridLength(0);
                     topEl!.Margin = new Thickness(0);
                 }
                 else if (botVis)
                 {
+                    row0.MinHeight = 0;
+                    row1.MinHeight = 0;
                     row0.Height = new GridLength(0);
                     row1.Height = new GridLength(1.0, GridUnitType.Star);
                     botEl!.Margin = new Thickness(0);
+                }
+                else
+                {
+                    row0.MinHeight = 0;
+                    row1.MinHeight = 0;
                 }
             }
 
@@ -742,23 +764,36 @@ namespace Niobe
             HappVpnCard.Visibility = _settings.ShowHappVpn ? Visibility.Visible : Visibility.Collapsed;
 
             var order = _settings.MainBlockOrder;
-            var leftTop = order.Count > 0 ? ResolveMainBlockElement(order[0]) : PlayerCardBorder;
-            var rightTop = order.Count > 1 ? ResolveMainBlockElement(order[1]) : QuickTilesGrid;
-            var leftBot = order.Count > 2 ? ResolveMainBlockElement(order[2]) : VolumeCardBorder;
-            var rightBot = order.Count > 3 ? ResolveMainBlockElement(order[3]) : HappVpnCard;
+            string ltId = order.Count > 0 ? order[0] : "player";
+            string rtId = order.Count > 1 ? order[1] : "tiles";
+            string lbId = order.Count > 2 ? order[2] : "volume";
+            string rbId = order.Count > 3 ? order[3] : "vpn";
 
-            if (leftTop != null) PlaceBlockInColumn(leftTop, LeftColumnGrid, 0);
-            if (leftBot != null) PlaceBlockInColumn(leftBot, LeftColumnGrid, 1);
-            if (rightTop != null) PlaceBlockInColumn(rightTop, RightColumnGrid, 0);
-            if (rightBot != null) PlaceBlockInColumn(rightBot, RightColumnGrid, 1);
+            var leftTop = ResolveMainBlockElement(ltId) ?? PlayerCardBorder;
+            var rightTop = ResolveMainBlockElement(rtId) ?? QuickTilesGrid;
+            var leftBot = ResolveMainBlockElement(lbId) ?? VolumeCardBorder;
+            var rightBot = ResolveMainBlockElement(rbId) ?? HappVpnCard;
 
-            bool hasLeft = ApplyColumnRowSizing(leftTop, leftBot, LeftRow0, LeftRow1, _settings.LeftRowSplit);
-            bool hasRight = ApplyColumnRowSizing(rightTop, rightBot, RightRow0, RightRow1, _settings.RightRowSplit);
+            PlaceBlockInColumn(leftTop, LeftColumnGrid, 0);
+            PlaceBlockInColumn(leftBot, LeftColumnGrid, 1);
+            PlaceBlockInColumn(rightTop, RightColumnGrid, 0);
+            PlaceBlockInColumn(rightBot, RightColumnGrid, 1);
+
+            bool hasLeft = ApplyColumnRowSizing(ltId, leftTop, lbId, leftBot, LeftRow0, LeftRow1, _settings.LeftRowSplit);
+            bool hasRight = ApplyColumnRowSizing(rtId, rightTop, rbId, rightBot, RightRow0, RightRow1, _settings.RightRowSplit);
 
             if (hasLeft && hasRight)
             {
-                if (MainCol0 != null) MainCol0.Width = new GridLength(_settings.MainColumnSplit, GridUnitType.Star);
-                if (MainCol1 != null) MainCol1.Width = new GridLength(1.0 - _settings.MainColumnSplit, GridUnitType.Star);
+                if (MainCol0 != null)
+                {
+                    MainCol0.MinWidth = 210;
+                    MainCol0.Width = new GridLength(_settings.MainColumnSplit, GridUnitType.Star);
+                }
+                if (MainCol1 != null)
+                {
+                    MainCol1.MinWidth = 210;
+                    MainCol1.Width = new GridLength(1.0 - _settings.MainColumnSplit, GridUnitType.Star);
+                }
                 LeftColumnGrid.Visibility = Visibility.Visible;
                 RightColumnGrid.Visibility = Visibility.Visible;
                 Grid.SetColumn(LeftColumnGrid, 0);
@@ -768,8 +803,8 @@ namespace Niobe
             }
             else if (hasLeft)
             {
-                if (MainCol0 != null) MainCol0.Width = new GridLength(1.0, GridUnitType.Star);
-                if (MainCol1 != null) MainCol1.Width = new GridLength(0);
+                if (MainCol0 != null) { MainCol0.MinWidth = 0; MainCol0.Width = new GridLength(1.0, GridUnitType.Star); }
+                if (MainCol1 != null) { MainCol1.MinWidth = 0; MainCol1.Width = new GridLength(0); }
                 LeftColumnGrid.Visibility = Visibility.Visible;
                 RightColumnGrid.Visibility = Visibility.Collapsed;
                 Grid.SetColumn(LeftColumnGrid, 0);
@@ -777,8 +812,8 @@ namespace Niobe
             }
             else if (hasRight)
             {
-                if (MainCol0 != null) MainCol0.Width = new GridLength(0);
-                if (MainCol1 != null) MainCol1.Width = new GridLength(1.0, GridUnitType.Star);
+                if (MainCol0 != null) { MainCol0.MinWidth = 0; MainCol0.Width = new GridLength(0); }
+                if (MainCol1 != null) { MainCol1.MinWidth = 0; MainCol1.Width = new GridLength(1.0, GridUnitType.Star); }
                 LeftColumnGrid.Visibility = Visibility.Collapsed;
                 RightColumnGrid.Visibility = Visibility.Visible;
                 Grid.SetColumn(RightColumnGrid, 1);
@@ -787,6 +822,179 @@ namespace Niobe
 
             ApplyQuickTilesLayout();
             _expandedTitleMarqueeDebounceTimer.Start();
+        }
+
+        private void PlayerCardBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double h = e.NewSize.Height;
+            double w = e.NewSize.Width;
+            if (h <= 0 || w <= 0 || PlayerCoverBox == null || PlayPauseButton == null) return;
+
+            if (h >= 174)
+            {
+                PlayerCardBorder.Padding = new Thickness(14, 10, 14, 12);
+                PlayerCoverBox.Width = 76;
+                PlayerCoverBox.Height = 76;
+                PlayerCoverBox.CornerRadius = new CornerRadius(13);
+                ExpandedAppSource.Visibility = Visibility.Visible;
+                ExpandedTitle.FontSize = w < 260 ? 13.5 : 15.5;
+                ExpandedArtist.FontSize = w < 260 ? 11.5 : 12.5;
+                PlayerMetaStack.Margin = new Thickness(14, 0, 0, 0);
+                PlayerTimelineGrid.Margin = new Thickness(0, 8, 0, 0);
+                PlayerProgressContainer.Height = 16;
+                CurrentTimeText.FontSize = 10;
+                RemainingTimeText.FontSize = 10;
+                PlayerControlsPanel.Margin = new Thickness(0, 6, 0, 0);
+                PlayPauseButton.Width = 38;
+                PlayPauseButton.Height = 38;
+                PlayPauseIconBox.Width = 15;
+                PlayPauseIconBox.Height = 15;
+                PrevTrackBtn.Width = PrevTrackBtn.Height = 32;
+                NextTrackBtn.Width = NextTrackBtn.Height = 32;
+                PrevTrackBtn.Margin = new Thickness(0, 0, 16, 0);
+                NextTrackBtn.Margin = new Thickness(16, 0, 0, 0);
+            }
+            else if (h >= 132)
+            {
+                double coverSize = Math.Clamp(h - 96, 44, 64);
+                PlayerCardBorder.Padding = new Thickness(12, 6, 12, 6);
+                PlayerCoverBox.Width = coverSize;
+                PlayerCoverBox.Height = coverSize;
+                PlayerCoverBox.CornerRadius = new CornerRadius(10);
+                ExpandedAppSource.Visibility = h >= 150 ? Visibility.Visible : Visibility.Collapsed;
+                ExpandedTitle.FontSize = w < 250 ? 12.5 : 14.0;
+                ExpandedArtist.FontSize = 11.0;
+                PlayerMetaStack.Margin = new Thickness(10, 0, 0, 0);
+                PlayerTimelineGrid.Margin = new Thickness(0, 4, 0, 0);
+                PlayerProgressContainer.Height = 11;
+                CurrentTimeText.FontSize = 9.5;
+                RemainingTimeText.FontSize = 9.5;
+                PlayerControlsPanel.Margin = new Thickness(0, 4, 0, 0);
+                PlayPauseButton.Width = 32;
+                PlayPauseButton.Height = 32;
+                PlayPauseIconBox.Width = 13;
+                PlayPauseIconBox.Height = 13;
+                PrevTrackBtn.Width = PrevTrackBtn.Height = 28;
+                NextTrackBtn.Width = NextTrackBtn.Height = 28;
+                PrevTrackBtn.Margin = new Thickness(0, 0, 12, 0);
+                NextTrackBtn.Margin = new Thickness(12, 0, 0, 0);
+            }
+            else
+            {
+                PlayerCardBorder.Padding = new Thickness(10, 4, 10, 4);
+                PlayerCoverBox.Width = 36;
+                PlayerCoverBox.Height = 36;
+                PlayerCoverBox.CornerRadius = new CornerRadius(9);
+                ExpandedAppSource.Visibility = Visibility.Collapsed;
+                ExpandedTitle.FontSize = 12.5;
+                ExpandedArtist.FontSize = 10.5;
+                PlayerMetaStack.Margin = new Thickness(9, 0, 0, 0);
+                PlayerTimelineGrid.Margin = new Thickness(0, 2, 0, 0);
+                PlayerProgressContainer.Height = 8;
+                CurrentTimeText.FontSize = 9;
+                RemainingTimeText.FontSize = 9;
+                PlayerControlsPanel.Margin = new Thickness(0, 2, 0, 0);
+                PlayPauseButton.Width = 26;
+                PlayPauseButton.Height = 26;
+                PlayPauseIconBox.Width = 11;
+                PlayPauseIconBox.Height = 11;
+                PrevTrackBtn.Width = PrevTrackBtn.Height = 24;
+                NextTrackBtn.Width = NextTrackBtn.Height = 24;
+                PrevTrackBtn.Margin = new Thickness(0, 0, 10, 0);
+                NextTrackBtn.Margin = new Thickness(10, 0, 0, 0);
+            }
+
+            _expandedTitleMarqueeDebounceTimer.Start();
+        }
+
+        private void VolumeCardBorder_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double w = e.NewSize.Width;
+            double h = e.NewSize.Height;
+            if (w <= 0 || h <= 0 || Vol0ColLabel == null) return;
+
+            double labelW, pctW, btnW;
+            bool showMuteText;
+            string sourcesLabel;
+
+            if (w < 265)
+            {
+                labelW = 64; pctW = 30; btnW = 74;
+                showMuteText = false;
+                sourcesLabel = "МИКШЕР";
+            }
+            else if (w < 325)
+            {
+                labelW = 78; pctW = 34; btnW = 86;
+                showMuteText = true;
+                sourcesLabel = "МИКШЕР";
+            }
+            else
+            {
+                labelW = 96; pctW = 38; btnW = 102;
+                showMuteText = true;
+                sourcesLabel = "ИСТОЧНИКИ";
+            }
+
+            Vol0ColLabel.Width = Vol1ColLabel.Width = Vol2ColLabel.Width = new GridLength(labelW);
+            Vol0ColPct.Width = Vol1ColPct.Width = Vol2ColPct.Width = new GridLength(pctW);
+            Vol0ColBtn.Width = Vol1ColBtn.Width = Vol2ColBtn.Width = new GridLength(btnW);
+
+            MusicVolumeMuteLabel.Visibility = showMuteText ? Visibility.Visible : Visibility.Collapsed;
+            PinnedVolumeMuteLabel.Visibility = showMuteText ? Visibility.Visible : Visibility.Collapsed;
+            AudioDeviceText.Text = sourcesLabel;
+
+            bool compactH = h < 104;
+            double rowGap = compactH ? 3 : 7;
+            double pillH = compactH ? 20 : 24;
+            VolumeCardBorder.Padding = compactH ? new Thickness(10, 5, 10, 5) : new Thickness(12, 8, 12, 8);
+            VolRow1.Margin = new Thickness(0, rowGap, 0, 0);
+            PinnedVolumeRow.Margin = new Thickness(0, rowGap, 0, 0);
+            PinnedVolumePlaceholder.Margin = new Thickness(0, rowGap, 0, 0);
+            MusicVolumeMuteBorder.Height = pillH;
+            SourcesButtonBorder.Height = pillH;
+            PinnedVolumeMuteBorder.Height = pillH;
+            PinnedVolumeUnpinBorder.Height = pillH;
+            PinnedVolumePlaceholder.Height = pillH;
+        }
+
+        private void QuickTilesGrid_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double w = e.NewSize.Width;
+            double h = e.NewSize.Height;
+            if (w <= 0 || h <= 0) return;
+
+            bool compactFont = w < 260 || h < 120;
+            double fs = compactFont ? 10.5 : 11.5;
+            double minH = h < 110 ? 25 : 28;
+
+            var tileTexts = new[] { TileCropText, TileFullScreenText, TileOcrText, TileQrText, RecordTileText, TileCommandText };
+            foreach (var tb in tileTexts)
+            {
+                if (tb != null) tb.FontSize = fs;
+            }
+
+            var tileBtns = new[] { TileCropBtn, TileFullScreenBtn, TileOcrBtn, TileQrBtn, RecordTileButton, TileCommandBtn };
+            foreach (var btn in tileBtns)
+            {
+                if (btn != null) btn.MinHeight = minH;
+            }
+        }
+
+        private void HappVpnCard_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            double w = e.NewSize.Width;
+            double h = e.NewSize.Height;
+            if (w <= 0 || h <= 0 || VpnToggleCol == null || VpnToggleButton == null) return;
+
+            bool compact = h < 110 || w < 250;
+            double btnSize = compact ? 44 : 56;
+            HappVpnCard.Padding = compact ? new Thickness(8, 5, 8, 5) : new Thickness(10, 8, 10, 8);
+            VpnToggleCol.Width = new GridLength(compact ? 58 : 74);
+            VpnToggleButton.Width = btnSize;
+            VpnToggleButton.Height = btnSize;
+            VpnButtonGlowRing.CornerRadius = new CornerRadius(btnSize / 2.0);
+            VpnToggleText.FontSize = compact ? 10.5 : 12;
         }
 
         private void ApplyQuickTilesLayout()
@@ -838,7 +1046,7 @@ namespace Niobe
                 bool isLastOdd = (i == count - 1) && (count % 2 == 1);
 
                 btn.Height = double.NaN;
-                btn.MinHeight = 30;
+                btn.MinHeight = (QuickTilesGrid != null && QuickTilesGrid.ActualHeight > 0 && QuickTilesGrid.ActualHeight < 110) ? 25 : 28;
                 btn.MaxHeight = _settings.QuickTileHeight;
 
                 Grid.SetRow(btn, row);
