@@ -1,6 +1,6 @@
 using System;
-using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -26,26 +26,20 @@ namespace Niobe.Services
                     target = scaled;
                 }
 
-                byte[] pngBytes;
-                using (var ms = new MemoryStream())
-                {
-                    var encoder = new PngBitmapEncoder();
-                    encoder.Frames.Add(BitmapFrame.Create(target));
-                    encoder.Save(ms);
-                    pngBytes = ms.ToArray();
-                }
+                BitmapSource pbgra = target.Format == PixelFormats.Pbgra32
+                    ? target
+                    : new FormatConvertedBitmap(target, PixelFormats.Pbgra32, null, 0);
+                int width = pbgra.PixelWidth;
+                int height = pbgra.PixelHeight;
+                int stride = width * 4;
+                byte[] pixels = new byte[stride * height];
+                pbgra.CopyPixels(pixels, stride, 0);
 
-                using var ras = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-                using (var writeStream = WindowsRuntimeStreamExtensions.AsStreamForWrite(ras))
-                {
-                    await writeStream.WriteAsync(pngBytes, 0, pngBytes.Length);
-                    await writeStream.FlushAsync();
-                }
-                ras.Seek(0);
-
-                var decoder = await global::Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(ras);
-                using var softBmp = await decoder.GetSoftwareBitmapAsync(
+                using var softBmp = global::Windows.Graphics.Imaging.SoftwareBitmap.CreateCopyFromBuffer(
+                    pixels.AsBuffer(),
                     global::Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+                    width,
+                    height,
                     global::Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied);
 
                 var engine = CreateBestOcrEngine();
