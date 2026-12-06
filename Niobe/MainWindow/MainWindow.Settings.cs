@@ -433,7 +433,7 @@ namespace Niobe
                             _clipboardService.SetMaxEntries(val);
                         }));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Предпросмотр фото по ПКМ", "Увеличение изображения при зажатии правой кнопки мыши",
+                        "Предпросмотр по ПКМ", "Просмотр фото и длинного текста при зажатии правой кнопки мыши",
                         _settings.ClipboardRmbPreview,
                         val =>
                         {

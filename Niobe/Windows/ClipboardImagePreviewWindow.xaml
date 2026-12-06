@@ -39,7 +39,8 @@
             </Grid.RowDefinitions>
 
             <!-- Enlarged Photo Frame -->
-            <Border Grid.Row="0"
+            <Border x:Name="ImagePreviewContainer"
+                    Grid.Row="0"
                     CornerRadius="12"
                     ClipToBounds="True"
                     Background="#08080A"
@@ -52,14 +53,38 @@
                        RenderOptions.BitmapScalingMode="HighQuality"/>
             </Border>
 
+            <!-- Long Text Preview Frame -->
+            <Border x:Name="TextPreviewContainer"
+                    Grid.Row="0"
+                    Visibility="Collapsed"
+                    CornerRadius="12"
+                    Background="#08080A"
+                    BorderBrush="#262632"
+                    BorderThickness="1"
+                    Padding="14,12"
+                    SnapsToDevicePixels="True">
+                <ScrollViewer x:Name="PreviewTextScrollViewer"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              CanContentScroll="False">
+                    <TextBlock x:Name="PreviewTextBlock"
+                               TextWrapping="Wrap"
+                               Foreground="#ECECF2"
+                               FontSize="12.5"
+                               LineHeight="19"
+                               LineStackingStrategy="BlockLineHeight"/>
+                </ScrollViewer>
+            </Border>
+
             <!-- Footer Info & Release Hint -->
             <Grid Grid.Row="1" Margin="2,10,2,0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
-                    <TextBlock Text="&#xEB9F;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9F0A" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="FooterIconText" Text="&#xEB9F;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9F0A" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
                     <TextBlock x:Name="DimensionsText" Text="1920 × 1080" Foreground="#ECECF2" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <TextBlock Text="Отпустите ПКМ, чтобы закрыть"
+                <TextBlock x:Name="HintText"
+                           Text="Отпустите ПКМ, чтобы закрыть"
                            Foreground="#8A8A9C" FontSize="10.5"
                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="20,0,0,0"/>
             </Grid>

@@ -180,6 +180,9 @@ namespace Niobe
                 };
 
                 string timeLabel = entry.Timestamp.ToLocalTime().ToString("HH:mm");
+                bool isLongText = false;
+                string textGlyph = "\uE8A5";
+                Color textGlyphColor = Color.FromRgb(212, 212, 224);
 
                 if (entry.IsImage && entry.ImageBytes != null)
                 {
@@ -321,12 +324,21 @@ namespace Niobe
                         FontSize = 11.5,
                         TextTrimming = TextTrimming.CharacterEllipsis
                     });
+
+                    isLongText = IsLongClipboardText(entry.Text);
+                    textGlyph = glyph;
+                    textGlyphColor = glyphColor;
+
                     textStack.Children.Add(new TextBlock
                     {
-                        Text = timeLabel,
+                        Text = (_settings.ClipboardRmbPreview && isLongText) ? $"{timeLabel} · ПКМ — просмотр" : timeLabel,
                         Foreground = timeFg,
                         FontSize = 9.5
                     });
+                    if (_settings.ClipboardRmbPreview && isLongText)
+                    {
+                        cardBorder.ToolTip = "ЛКМ: вставить · Зажмите ПКМ: открыть текст";
+                    }
                     leftRow.Children.Add(textStack);
                 }
 
@@ -421,10 +433,45 @@ namespace Niobe
                         }
                     };
                 }
+                else if (_settings.ClipboardRmbPreview && !capturedEntry.IsImage && isLongText)
+                {
+                    string capturedTextGlyph = textGlyph;
+                    Color capturedTextGlyphColor = textGlyphColor;
+
+                    cardBorder.MouseRightButtonDown += (s, e) =>
+                    {
+                        OpenTextPreview(cardBorder, capturedEntry.Text, capturedTextGlyph, capturedTextGlyphColor);
+                        e.Handled = true;
+                    };
+                    cardBorder.MouseRightButtonUp += (s, e) =>
+                    {
+                        CloseImagePreview();
+                        e.Handled = true;
+                    };
+                    cardBorder.PreviewMouseWheel += (s, e) =>
+                    {
+                        if (_isImagePreviewOpen)
+                        {
+                            _imagePreviewWindow?.ScrollTextPreview(e.Delta);
+                            e.Handled = true;
+                        }
+                    };
+                    cardBorder.LostMouseCapture += (s, e) =>
+                    {
+                        if (_isImagePreviewOpen && (Win32.GetAsyncKeyState(Win32.VK_RBUTTON) & 0x8000) == 0)
+                        {
+                            CloseImagePreview();
+                        }
+                    };
+                }
 
                 ClipboardHistoryListContainer.Children.Add(cardBorder);
             }
         }
+
+        private static bool IsLongClipboardText(string? text) =>
+            !string.IsNullOrWhiteSpace(text) &&
+            (text.Trim().Length > 60 || text.IndexOf('\n') >= 0 || text.IndexOf('\r') >= 0);
 
         private void OpenImagePreview(UIElement sourceEl, byte[] imageBytes, int width, int height)
         {
@@ -438,6 +485,20 @@ namespace Niobe
 
             _imagePreviewWindow ??= new ClipboardImagePreviewWindow();
             _imagePreviewWindow.ShowPreview(bmp, width, height);
+            _previewReleaseTimer.Start();
+        }
+
+        private void OpenTextPreview(UIElement sourceEl, string text, string glyph, Color glyphColor)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return;
+
+            _collapseDebounceTimer.Stop();
+            _isImagePreviewOpen = true;
+            _previewCaptureElement = sourceEl;
+            Mouse.Capture(sourceEl, CaptureMode.Element);
+
+            _imagePreviewWindow ??= new ClipboardImagePreviewWindow();
+            _imagePreviewWindow.ShowTextPreview(text, glyph, glyphColor);
             _previewReleaseTimer.Start();
         }
 
