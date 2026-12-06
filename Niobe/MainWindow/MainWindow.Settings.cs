@@ -3453,9 +3453,9 @@ namespace Niobe
             try
             {
                 using var generator = new QRCodeGenerator();
-                using var data = generator.CreateQrCode(qrJson, QRCodeGenerator.ECCLevel.M);
+                using var data = generator.CreateQrCode(qrJson, QRCodeGenerator.ECCLevel.L);
                 using var png = new PngByteQRCode(data);
-                byte[] bytes = png.GetGraphic(6);
+                byte[] bytes = png.GetGraphic(10, drawQuietZones: true);
                 qrBitmap = ClipboardHistoryService.DecodeBitmapFromBytes(bytes);
             }
             catch { }
@@ -3466,15 +3466,29 @@ namespace Niobe
 
             if (qrBitmap != null)
             {
+                var qrImage = new Image
+                {
+                    Source = qrBitmap,
+                    Stretch = Stretch.Uniform
+                };
+                RenderOptions.SetBitmapScalingMode(qrImage, BitmapScalingMode.NearestNeighbor);
+
                 var qrBorder = new Border
                 {
-                    Width = 98,
-                    Height = 98,
-                    CornerRadius = new CornerRadius(10),
+                    Width = 148,
+                    Height = 148,
+                    CornerRadius = new CornerRadius(12),
                     Background = Brushes.White,
-                    Padding = new Thickness(5),
-                    Margin = new Thickness(0, 0, 12, 0),
-                    Child = new Image { Source = qrBitmap, Stretch = Stretch.Uniform }
+                    Padding = new Thickness(8),
+                    Margin = new Thickness(0, 0, 14, 0),
+                    Cursor = Cursors.Hand,
+                    ToolTip = "Нажмите, чтобы увеличить QR-код для сканирования",
+                    Child = qrImage
+                };
+                qrBorder.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    ShowZoomedQrWindow(qrBitmap);
                 };
                 Grid.SetColumn(qrBorder, 0);
                 grid.Children.Add(qrBorder);
@@ -3490,20 +3504,36 @@ namespace Niobe
             });
             right.Children.Add(new TextBlock
             {
-                Text = "Отсканируйте на Android-смартфоне или на другом ПК во вкладке «QR-код», чтобы перенести настройки и ключ без ручного ввода.",
+                Text = "Отсканируйте на телефоне или нажмите на QR, чтобы открыть крупно. Также можно скопировать конфиг текстом.",
                 FontSize = 9.5,
                 Foreground = UiBrushes.Get(136, 136, 152),
                 TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 3, 0, 8)
+                Margin = new Thickness(0, 3, 0, 9)
             });
+
+            var actionsRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            if (qrBitmap != null)
+            {
+                var zoomBtn = CreateActionChipButton(
+                    "Увеличить QR",
+                    Color.FromRgb(48, 209, 88),
+                    Color.FromRgb(20, 34, 28),
+                    Color.FromRgb(42, 74, 58));
+                zoomBtn.Margin = new Thickness(0, 0, 6, 4);
+                zoomBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    ShowZoomedQrWindow(qrBitmap);
+                };
+                actionsRow.Children.Add(zoomBtn);
+            }
 
             var copyBtn = CreateActionChipButton(
                 "Копировать конфиг",
                 Color.FromRgb(142, 162, 255),
                 Color.FromRgb(28, 30, 44),
                 Color.FromRgb(48, 52, 76));
-            copyBtn.HorizontalAlignment = HorizontalAlignment.Left;
-            copyBtn.Margin = new Thickness(0);
+            copyBtn.Margin = new Thickness(0, 0, 0, 4);
             copyBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -3514,12 +3544,77 @@ namespace Niobe
                 }
                 catch { }
             };
-            right.Children.Add(copyBtn);
+            actionsRow.Children.Add(copyBtn);
+            right.Children.Add(actionsRow);
 
             Grid.SetColumn(right, 1);
             grid.Children.Add(right);
             card.Child = grid;
             host.Children.Add(card);
+        }
+
+        private void ShowZoomedQrWindow(BitmapSource qrBitmap)
+        {
+            var qrImg = new Image
+            {
+                Source = qrBitmap,
+                Width = 340,
+                Height = 340,
+                Stretch = Stretch.Uniform
+            };
+            RenderOptions.SetBitmapScalingMode(qrImg, BitmapScalingMode.NearestNeighbor);
+
+            var popup = new Window
+            {
+                Title = "QR-код Niobe",
+                WindowStyle = WindowStyle.None,
+                AllowsTransparency = true,
+                Background = Brushes.Transparent,
+                Topmost = true,
+                ShowInTaskbar = false,
+                ResizeMode = ResizeMode.NoResize,
+                SizeToContent = SizeToContent.WidthAndHeight,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen
+            };
+
+            var card = new Border
+            {
+                Background = UiBrushes.Get(18, 18, 24),
+                BorderBrush = UiBrushes.Get(54, 54, 72),
+                BorderThickness = new Thickness(1.2),
+                CornerRadius = new CornerRadius(20),
+                Padding = new Thickness(18),
+                Cursor = Cursors.Hand,
+                Child = new StackPanel
+                {
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Children =
+                    {
+                        new Border
+                        {
+                            Background = Brushes.White,
+                            CornerRadius = new CornerRadius(14),
+                            Padding = new Thickness(14),
+                            Child = qrImg
+                        },
+                        new TextBlock
+                        {
+                            Text = "Наведите камеру телефона · Нажмите или Esc, чтобы закрыть",
+                            Foreground = UiBrushes.Get(180, 180, 198),
+                            FontSize = 11,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Margin = new Thickness(0, 12, 0, 0)
+                        }
+                    }
+                }
+            };
+
+            popup.Content = card;
+            popup.MouseLeftButtonDown += (s, e) => popup.Close();
+            popup.KeyDown += (s, e) => { if (e.Key == Key.Escape) popup.Close(); };
+            popup.Deactivated += (s, e) => { try { popup.Close(); } catch { } };
+            popup.Show();
+            popup.Activate();
         }
 
         private static TextBlock CreateFieldLabel(string text) => new()
