@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Niobe</string>
+    <string name="share_target_label">Отправить в Niobe</string>
+    <string name="notification_listener_label">Niobe Sync (уведомления)</string>
+    <string name="qs_tile_clipboard_label">Буфер → Niobe</string>
+</resources>

@@ -1,0 +1,583 @@
+package com.niobe.companion
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.UploadFile
+import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import com.niobe.companion.protocol.PairingQrPayload
+import com.niobe.companion.protocol.SyncJson
+import com.niobe.companion.service.NiobeForegroundService
+import com.niobe.companion.sync.NiobeSyncClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val syncClient = NiobeSyncClient.getInstance(applicationContext)
+        if (syncClient.settingsStore.current.syncEnabled) {
+            NiobeForegroundService.start(this)
+        }
+
+        val scheme = darkColorScheme(
+            primary = Color(0xFF8EA2FF),
+            background = Color(0xFF0A0A0E),
+            surface = Color(0xFF14141A),
+            onPrimary = Color(0xFF090A10),
+            onBackground = Color(0xFFF2F2F7),
+            onSurface = Color(0xFFF2F2F7)
+        )
+
+        setContent {
+            MaterialTheme(colorScheme = scheme) {
+                NiobeCompanionScreen(syncClient)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NiobeCompanionScreen(client: NiobeSyncClient) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    val settings by client.settingsStore.state.collectAsState()
+    val syncState by client.state.collectAsState()
+
+    var nameInput by remember(settings.deviceName) { mutableStateOf(settings.deviceName) }
+    var serverInput by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
+    var localServerInput by remember(settings.localServerUrl) { mutableStateOf(settings.localServerUrl) }
+    var secretInput by remember(settings.syncSecret) { mutableStateOf(settings.syncSecret) }
+    var permTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permTick++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val notifAccessGranted = remember(permTick) {
+        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+    }
+    val postNotifGranted = remember(permTick) {
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+    }
+    val batteryIgnored = remember(permTick) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+    }
+
+    val qrLauncher = rememberLauncherForActivityResult(ScanContract()) { result ->
+        val raw = result.contents ?: return@rememberLauncherForActivityResult
+        try {
+            val payload = SyncJson.json.decodeFromString<PairingQrPayload>(raw)
+            serverInput = payload.serverUrl
+            localServerInput = payload.localServerUrl
+            secretInput = payload.syncSecret
+            client.settingsStore.update {
+                it.copy(
+                    syncEnabled = true,
+                    deviceName = nameInput.ifBlank { it.deviceName },
+                    serverUrl = payload.serverUrl,
+                    localServerUrl = payload.localServerUrl,
+                    syncSecret = payload.syncSecret
+                )
+            }
+            NiobeForegroundService.start(context)
+            Toast.makeText(context, "Конфиг синхронизации применён", Toast.LENGTH_SHORT).show()
+        } catch (_: Throwable) {
+            Toast.makeText(context, "Неверный QR-код Niobe", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            qrLauncher.launch(buildScanOptions())
+        } else {
+            Toast.makeText(context, "Нужно разрешение на камеру для QR", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val postNotifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permTick++
+    }
+
+    val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            var ok = 0
+            for (uri in uris) {
+                if (client.sendFileUri(uri)) ok++
+            }
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    if (ok > 0) "Отправлено файлов в DropTray: $ok" else "Не удалось отправить файлы",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val remoteDevices = syncState.onlineDevices.filter { it.online && it.deviceId != settings.deviceId }
+
+    Scaffold(containerColor = Color(0xFF0A0A0E)) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Header + Status Card
+            ObsidianCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(if (syncState.connected) Color(0xFF30D158) else Color(0xFFFF9F0A))
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                text = "Niobe Companion v${BuildConfig.VERSION_NAME}",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = syncState.statusText,
+                                color = if (syncState.connected) Color(0xFF7EE098) else Color(0xFFB4B4C6),
+                                fontSize = 12.sp
+                            )
+                            syncState.activeUrl?.let { url ->
+                                Text(
+                                    text = url,
+                                    color = Color(0xFF7E7E94),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Switch(
+                        checked = settings.syncEnabled,
+                        onCheckedChange = { enabled ->
+                            client.settingsStore.update {
+                                it.copy(
+                                    syncEnabled = enabled,
+                                    deviceName = nameInput,
+                                    serverUrl = serverInput,
+                                    localServerUrl = localServerInput,
+                                    syncSecret = secretInput
+                                )
+                            }
+                            if (enabled) NiobeForegroundService.start(context)
+                            else NiobeForegroundService.stop(context)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Color(0xFF30D158)
+                        )
+                    )
+                }
+
+                if (syncState.transferProgress != null) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = syncState.transferLabel ?: "Передача...",
+                        color = Color(0xFF8EA2FF),
+                        fontSize = 11.5.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { syncState.transferProgress ?: 0f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(5.dp),
+                        color = Color(0xFF8EA2FF),
+                        trackColor = Color(0xFF242432)
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = if (remoteDevices.isEmpty()) {
+                        "Других устройств в сети пока нет"
+                    } else {
+                        "Устройства онлайн (${remoteDevices.size}):"
+                    },
+                    color = Color(0xFF8E8EA2),
+                    fontSize = 11.sp
+                )
+                if (remoteDevices.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        remoteDevices.forEach { dev ->
+                            val icon = if (dev.platform.equals("android", true)) {
+                                Icons.Rounded.PhoneAndroid
+                            } else {
+                                Icons.Rounded.Computer
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(Color(0xFF1B1B24), RoundedCornerShape(10.dp))
+                                    .border(1.dp, Color(0xFF2B2B3A), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(icon, contentDescription = null, tint = Color(0xFF8EA2FF), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(dev.deviceName, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                Text(
+                                    text = dev.batteryPercent?.let { "$it%" } ?: dev.platform,
+                                    color = Color(0xFF7EE098),
+                                    fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Quick Actions
+            ObsidianCard {
+                Text("БЫСТРЫЕ ДЕЙСТВИЯ", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val msg = client.sendCurrentClipboard(context)
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8EA2FF))
+                    ) {
+                        Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Буфер → ПК", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
+                    Button(
+                        onClick = { filePickerLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF252736), contentColor = Color.White)
+                    ) {
+                        Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = Color(0xFF30D158), modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Файл в DropTray", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            // Permissions
+            ObsidianCard {
+                Text("РАЗРЕШЕНИЯ ANDROID", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                PermissionRow(
+                    title = "Чтение уведомлений",
+                    subtitle = if (notifAccessGranted) "Включено — все уведомления уходят на ПК" else "Нажмите, чтобы разрешить Niobe Sync",
+                    granted = notifAccessGranted,
+                    icon = Icons.Rounded.Notifications,
+                    onClick = {
+                        context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    Spacer(Modifier.height(6.dp))
+                    PermissionRow(
+                        title = "Показ фонового сервиса",
+                        subtitle = if (postNotifGranted) "Разрешено" else "Нажмите для запроса POST_NOTIFICATIONS",
+                        granted = postNotifGranted,
+                        icon = Icons.Rounded.Sync,
+                        onClick = {
+                            postNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                PermissionRow(
+                    title = "Работа в фоне без ограничений",
+                    subtitle = if (batteryIgnored) "Исключение оптимизации батареи активно" else "Отключить сон системы для мгновенной доставки",
+                    granted = batteryIgnored,
+                    icon = Icons.Rounded.PhoneAndroid,
+                    onClick = {
+                        try {
+                            val intent = Intent(
+                                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                            context.startActivity(intent)
+                        } catch (_: Throwable) {
+                            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                        }
+                    }
+                )
+            }
+
+            // Connection & QR
+            ObsidianCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("СЕРВЕР И ПРИВЯЗКА", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    OutlinedButton(
+                        onClick = {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                                qrLauncher.launch(buildScanOptions())
+                            } else {
+                                cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Скан QR из Niobe", fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                DarkTextField("Имя телефона", nameInput) { nameInput = it }
+                Spacer(Modifier.height(8.dp))
+                DarkTextField("Адрес сервера (Tailscale / домен)", serverInput) { serverInput = it }
+                Spacer(Modifier.height(8.dp))
+                DarkTextField("Локальный адрес Wi-Fi (http://192.168.x.x:7890)", localServerInput) { localServerInput = it }
+                Spacer(Modifier.height(8.dp))
+                DarkTextField("Секретный ключ E2EE (SyncSecret)", secretInput) { secretInput = it }
+                Spacer(Modifier.height(10.dp))
+
+                Button(
+                    onClick = {
+                        client.settingsStore.update {
+                            it.copy(
+                                syncEnabled = true,
+                                deviceName = nameInput,
+                                serverUrl = serverInput,
+                                localServerUrl = localServerInput,
+                                syncSecret = secretInput
+                            )
+                        }
+                        NiobeForegroundService.start(context)
+                        Toast.makeText(context, "Сохранено и переподключено", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF8EA2FF))
+                ) {
+                    Text("Сохранить и подключить", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // Feature Switches
+            ObsidianCard {
+                Text("МОДУЛИ СИНХРОНИЗАЦИИ", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                ModuleToggle("Передавать уведомления на ПК", settings.syncNotifications) { v ->
+                    client.settingsStore.update { it.copy(syncNotifications = v) }
+                }
+                ModuleToggle("Общий буфер обмена", settings.syncClipboard) { v ->
+                    client.settingsStore.update { it.copy(syncClipboard = v) }
+                }
+                ModuleToggle("Приём файлов в Downloads/Niobe", settings.syncFiles) { v ->
+                    client.settingsStore.update { it.copy(syncFiles = v) }
+                }
+            }
+        }
+    }
+}
+
+private fun buildScanOptions(): ScanOptions = ScanOptions().apply {
+    setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+    setPrompt("Наведите камеру на QR-код в Niobe на ПК")
+    setBeepEnabled(false)
+    setOrientationLocked(false)
+}
+
+@Composable
+private fun ObsidianCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF14141A), RoundedCornerShape(16.dp))
+            .border(1.dp, Color(0xFF252530), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun DarkTextField(label: String, value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text(label, fontSize = 11.sp) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(11.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = Color(0xFF8EA2FF),
+            unfocusedBorderColor = Color(0xFF2E2E3C),
+            focusedContainerColor = Color(0xFF0E0E14),
+            unfocusedContainerColor = Color(0xFF0E0E14),
+            focusedTextColor = Color.White,
+            unfocusedTextColor = Color.White,
+            focusedLabelColor = Color(0xFF8EA2FF),
+            unfocusedLabelColor = Color(0xFF8A8AA0)
+        )
+    )
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1A1A22))
+            .border(1.dp, if (granted) Color(0xFF274A36) else Color(0xFF4A3B22), RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Color(0xFF8EA2FF), modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, color = Color(0xFF9494A8), fontSize = 11.sp)
+        }
+        Icon(
+            imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.Warning,
+            contentDescription = null,
+            tint = if (granted) Color(0xFF30D158) else Color(0xFFFF9F0A),
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun ModuleToggle(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Color(0xFFEAEAF4), fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = Color(0xFF8EA2FF)
+            )
+        )
+    }
+}
