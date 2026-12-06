@@ -65,7 +65,7 @@ namespace Niobe
 
         private void MasterVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_isInternalVolumeUpdate) return;
+            if (_isInternalVolumeUpdate || !IsLoaded) return;
             float val = (float)e.NewValue;
             _audioService.SetVolume(val);
             if (MasterVolumeText != null)
@@ -85,7 +85,7 @@ namespace Niobe
 
         private void MusicVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_isInternalVolumeUpdate) return;
+            if (_isInternalVolumeUpdate || !IsLoaded) return;
             float val = (float)e.NewValue;
             if (MusicVolumeText != null)
             {
@@ -132,7 +132,7 @@ namespace Niobe
 
         private void PinnedVolumeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (_isInternalVolumeUpdate || string.IsNullOrEmpty(_pinnedProcessName)) return;
+            if (_isInternalVolumeUpdate || !IsLoaded || string.IsNullOrEmpty(_pinnedProcessName)) return;
             float val = (float)e.NewValue;
             if (PinnedVolumeText != null)
             {

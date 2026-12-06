@@ -63,7 +63,7 @@ namespace Niobe
         private bool _isRecording = false;
         private bool _isDraggingProgressBar = false;
         private bool _isFullscreenMode = false;
-        private bool _isInternalVolumeUpdate = false;
+        private bool _isInternalVolumeUpdate = true;
         private bool _suppressNextVKeyUp = false;
         private bool _isImagePreviewOpen = false;
         private bool _clipboardDirty = true;
@@ -252,6 +252,7 @@ namespace Niobe
             }
             catch { }
 
+            _isInternalVolumeUpdate = true;
             try
             {
                 _audioService.MasterVolumeChanged += AudioService_MasterVolumeChanged;
@@ -264,8 +265,14 @@ namespace Niobe
                 MusicVolumeSlider.Value = currentMusicVol;
                 MusicVolumeText.Text = $"{Math.Round(currentMusicVol)}%";
                 ApplyVolumeGlyph(MusicVolumeMuteBtnText, currentMusicVol, currentMusicVol <= 0, MusicVolumeMuteLabel);
+
+                UpdatePinnedRowUI();
             }
             catch { }
+            finally
+            {
+                _isInternalVolumeUpdate = false;
+            }
 
             if (ExpandedTitleContainer != null)
             {
@@ -275,8 +282,6 @@ namespace Niobe
                     _expandedTitleMarqueeDebounceTimer.Start();
                 };
             }
-
-            UpdatePinnedRowUI();
 
             _waveBars = new Border[]
             {
