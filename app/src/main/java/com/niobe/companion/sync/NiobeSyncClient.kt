@@ -45,6 +45,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -56,16 +58,19 @@ import okhttp3.WebSocketListener
 import okio.BufferedSink
 import java.io.File
 import java.io.FileOutputStream
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
 
 data class SyncConnectionState(
     val connected: Boolean = false,
     val statusText: String = "Отключено",
     val activeUrl: String? = null,
+    val lastError: String? = null,
     val onlineDevices: List<SyncDeviceInfo> = emptyList(),
     val transferProgress: Float? = null,
     val transferLabel: String? = null
@@ -112,11 +117,11 @@ class NiobeSyncClient private constructor(context: Context) {
 
         val cfg = settingsStore.current
         if (!cfg.syncEnabled) {
-            updateState(connected = false, statusText = "Отключено", activeUrl = null, onlineDevices = emptyList())
+            updateState(connected = false, statusText = "Отключено", activeUrl = null, lastError = null, onlineDevices = emptyList())
             return
         }
         if ((cfg.serverUrl.isBlank() && cfg.localServerUrl.isBlank()) || cfg.syncSecret.isBlank()) {
-            updateState(connected = false, statusText = "Укажите адрес сервера и ключ", activeUrl = null, onlineDevices = emptyList())
+            updateState(connected = false, statusText = "Укажите адрес сервера и ключ", activeUrl = null, lastError = null, onlineDevices = emptyList())
             return
         }
 
@@ -129,7 +134,55 @@ class NiobeSyncClient private constructor(context: Context) {
         connectJob?.cancel()
         connectJob = null
         closeActiveSocket()
-        updateState(connected = false, statusText = "Отключено", activeUrl = null, onlineDevices = emptyList())
+        updateState(connected = false, statusText = "Отключено", activeUrl = null, lastError = null, onlineDevices = emptyList())
+    }
+
+    suspend fun testServerConnection(): String = withContext(Dispatchers.IO) {
+        val cfg = settingsStore.current
+        if (cfg.localServerUrl.isBlank() && cfg.serverUrl.isBlank()) {
+            return@withContext "Сначала укажите адрес сервера"
+        }
+        if (cfg.syncSecret.isBlank()) {
+            return@withContext "Сначала вставьте секретный ключ SyncSecret"
+        }
+
+        val candidates = listOf(cfg.localServerUrl, cfg.serverUrl)
+            .map { it.trim().trimEnd('/') }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        val authKey = SyncCrypto.computeAuthKey(cfg.syncSecret)
+        val diagHttp = OkHttpClient.Builder()
+            .connectTimeout(2500, TimeUnit.MILLISECONDS)
+            .readTimeout(2500, TimeUnit.MILLISECONDS)
+            .build()
+
+        val errors = mutableListOf<String>()
+        for (base in candidates) {
+            try {
+                diagHttp.newCall(Request.Builder().url("$base/health").get().build()).execute().use { hResp ->
+                    if (!hResp.isSuccessful) {
+                        errors += "$base: /health HTTP ${hResp.code}"
+                        return@use
+                    }
+                    val devReq = Request.Builder()
+                        .url("$base/api/devices")
+                        .header("X-Niobe-Key", authKey)
+                        .get()
+                        .build()
+                    diagHttp.newCall(devReq).execute().use { dResp ->
+                        return@withContext when {
+                            dResp.isSuccessful -> "OK: сервер $base доступен, ключ верный"
+                            dResp.code == 401 -> "Сервер $base доступен, но ключ SyncSecret неверный (HTTP 401)"
+                            else -> "Сервер $base ответил HTTP ${dResp.code}"
+                        }
+                    }
+                }
+            } catch (ex: Throwable) {
+                errors += "$base: ${describeError(base, ex)}"
+            }
+        }
+        errors.joinToString("\n").ifBlank { "Сервер недоступен" }
     }
 
     private fun closeActiveSocket() {
@@ -150,14 +203,14 @@ class NiobeSyncClient private constructor(context: Context) {
             val cfg = settingsStore.current
             if (!cfg.syncEnabled) break
 
-            updateState(connected = false, statusText = "Поиск сервера...", activeUrl = null, onlineDevices = emptyList())
+            updateState(connected = false, statusText = "Поиск сервера...", activeUrl = null, lastError = _state.value.lastError, onlineDevices = emptyList())
             val activeBase = resolveBestBaseUrl(cfg)
             if (activeBase.isBlank()) {
-                updateState(connected = false, statusText = "Адрес не задан", activeUrl = null, onlineDevices = emptyList())
+                updateState(connected = false, statusText = "Адрес не задан", activeUrl = null, lastError = null, onlineDevices = emptyList())
                 break
             }
 
-            updateState(connected = false, statusText = "Подключение...", activeUrl = activeBase, onlineDevices = emptyList())
+            updateState(connected = false, statusText = "Подключение к $activeBase...", activeUrl = activeBase, lastError = _state.value.lastError, onlineDevices = emptyList())
             val disconnectedNormally = runSingleSession(cfg, activeBase)
 
             closeActiveSocket()
@@ -169,16 +222,17 @@ class NiobeSyncClient private constructor(context: Context) {
                 connected = false,
                 statusText = "Переподключение через ${delayMs / 1000}с...",
                 activeUrl = activeBase,
+                lastError = _state.value.lastError,
                 onlineDevices = emptyList()
             )
             delay(delayMs)
         }
     }
 
-    private suspend fun runSingleSession(cfg: SyncSettings, baseUrl: String): Boolean = suspendCoroutine { cont ->
+    private suspend fun runSingleSession(cfg: SyncSettings, baseUrl: String): Boolean = suspendCancellableCoroutine { cont ->
         var resumed = false
         fun finish(clean: Boolean) {
-            if (!resumed) {
+            if (!resumed && cont.isActive) {
                 resumed = true
                 cont.resume(clean)
             }
@@ -205,7 +259,7 @@ class NiobeSyncClient private constructor(context: Context) {
                     payload = SyncJson.json.encodeToString(hello)
                 )
                 webSocket.send(SyncJson.json.encodeToString(env))
-                updateState(connected = true, statusText = "Подключено", activeUrl = baseUrl)
+                updateState(connected = true, statusText = "Подключено", activeUrl = baseUrl, lastError = null)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -217,12 +271,33 @@ class NiobeSyncClient private constructor(context: Context) {
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                val msg = t.message?.take(42) ?: "Ошибка сети"
-                updateState(connected = false, statusText = "Ошибка: $msg", activeUrl = baseUrl, onlineDevices = emptyList())
+                val errText = when (response?.code) {
+                    401 -> "Неверный ключ SyncSecret (HTTP 401)"
+                    else -> describeError(baseUrl, t)
+                }
+                updateState(
+                    connected = false,
+                    statusText = "Нет подключения",
+                    activeUrl = baseUrl,
+                    lastError = errText,
+                    onlineDevices = emptyList()
+                )
                 finish(false)
             }
         })
         currentSocket = ws
+        cont.invokeOnCancellation {
+            try {
+                ws.cancel()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun describeError(baseUrl: String, t: Throwable): String = when (t) {
+        is UnknownHostException -> "Не найден адрес $baseUrl"
+        is ConnectException, is SocketTimeoutException -> "Нет доступа к $baseUrl (проверьте Wi-Fi и порт 7890 на ноутбуке)"
+        else -> (t.message ?: t.javaClass.simpleName).take(90)
     }
 
     private fun resolveBestBaseUrl(cfg: SyncSettings): String {
@@ -652,12 +727,14 @@ class NiobeSyncClient private constructor(context: Context) {
         connected: Boolean = _state.value.connected,
         statusText: String = _state.value.statusText,
         activeUrl: String? = _state.value.activeUrl,
+        lastError: String? = _state.value.lastError,
         onlineDevices: List<SyncDeviceInfo> = _state.value.onlineDevices
     ) {
         _state.value = _state.value.copy(
             connected = connected,
             statusText = statusText,
             activeUrl = activeUrl,
+            lastError = lastError,
             onlineDevices = onlineDevices
         )
     }

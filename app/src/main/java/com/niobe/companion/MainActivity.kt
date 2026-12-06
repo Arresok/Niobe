@@ -1,6 +1,7 @@
 package com.niobe.companion
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -95,7 +96,11 @@ class MainActivity : ComponentActivity() {
 
         val syncClient = NiobeSyncClient.getInstance(applicationContext)
         if (syncClient.settingsStore.current.syncEnabled) {
-            NiobeForegroundService.start(this)
+            syncClient.startOrReconnect()
+            try {
+                NiobeForegroundService.start(this)
+            } catch (_: Throwable) {
+            }
         }
 
         val scheme = darkColorScheme(
@@ -128,6 +133,7 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
     var serverInput by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
     var localServerInput by remember(settings.localServerUrl) { mutableStateOf(settings.localServerUrl) }
     var secretInput by remember(settings.syncSecret) { mutableStateOf(settings.syncSecret) }
+    var diagMessage by remember { mutableStateOf<String?>(null) }
     var permTick by remember { mutableIntStateOf(0) }
 
     DisposableEffect(lifecycleOwner) {
@@ -168,7 +174,11 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                     syncSecret = payload.syncSecret
                 )
             }
-            NiobeForegroundService.start(context)
+            client.startOrReconnect()
+            try {
+                NiobeForegroundService.start(context)
+            } catch (_: Throwable) {
+            }
             Toast.makeText(context, "Конфиг синхронизации применён", Toast.LENGTH_SHORT).show()
         } catch (_: Throwable) {
             Toast.makeText(context, "Неверный QR-код Niobe", Toast.LENGTH_SHORT).show()
@@ -266,14 +276,72 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                                     syncSecret = secretInput
                                 )
                             }
-                            if (enabled) NiobeForegroundService.start(context)
-                            else NiobeForegroundService.stop(context)
+                            if (enabled) {
+                                client.startOrReconnect()
+                                try {
+                                    NiobeForegroundService.start(context)
+                                } catch (_: Throwable) {
+                                }
+                            } else {
+                                client.stop()
+                                NiobeForegroundService.stop(context)
+                            }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
                             checkedTrackColor = Color(0xFF30D158)
                         )
                     )
+                }
+
+                syncState.lastError?.let { err ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = err,
+                        color = Color(0xFFFF6961),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF261216), RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFF5A252C), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+
+                diagMessage?.let { diag ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = diag,
+                        color = if (diag.startsWith("OK:")) Color(0xFF7EE098) else Color(0xFFFFB340),
+                        fontSize = 11.5.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1A1B24), RoundedCornerShape(10.dp))
+                            .border(1.dp, Color(0xFF2E3042), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        client.settingsStore.update {
+                            it.copy(
+                                deviceName = nameInput,
+                                serverUrl = serverInput,
+                                localServerUrl = localServerInput,
+                                syncSecret = secretInput
+                            )
+                        }
+                        diagMessage = "Проверка связи..."
+                        scope.launch {
+                            diagMessage = client.testServerConnection()
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Проверить связь с сервером", fontSize = 12.sp)
                 }
 
                 if (syncState.transferProgress != null) {
@@ -414,12 +482,9 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
 
             // Connection & QR
             ObsidianCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("СЕРВЕР И ПРИВЯЗКА", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("СЕРВЕР И ПРИВЯЗКА", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
                             if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
@@ -428,11 +493,49 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                                 cameraPermLauncher.launch(Manifest.permission.CAMERA)
                             }
                         },
+                        modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Скан QR из Niobe", fontSize = 12.sp)
+                        Text("Скан QR", fontSize = 12.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            try {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val raw = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                val payload = SyncJson.json.decodeFromString<PairingQrPayload>(raw)
+                                serverInput = payload.serverUrl
+                                localServerInput = payload.localServerUrl
+                                secretInput = payload.syncSecret
+                                diagMessage = null
+                                client.settingsStore.update {
+                                    it.copy(
+                                        syncEnabled = true,
+                                        deviceName = nameInput.ifBlank { it.deviceName },
+                                        serverUrl = payload.serverUrl,
+                                        localServerUrl = payload.localServerUrl,
+                                        syncSecret = payload.syncSecret
+                                    )
+                                }
+                                client.startOrReconnect()
+                                try {
+                                    NiobeForegroundService.start(context)
+                                } catch (_: Throwable) {
+                                }
+                                Toast.makeText(context, "Конфиг из буфера применён", Toast.LENGTH_SHORT).show()
+                            } catch (_: Throwable) {
+                                Toast.makeText(context, "Скопируйте JSON-конфиг в Niobe на ПК", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Вставить конфиг", fontSize = 12.sp)
                     }
                 }
 
@@ -448,6 +551,7 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
 
                 Button(
                     onClick = {
+                        diagMessage = null
                         client.settingsStore.update {
                             it.copy(
                                 syncEnabled = true,
@@ -457,8 +561,12 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                                 syncSecret = secretInput
                             )
                         }
-                        NiobeForegroundService.start(context)
-                        Toast.makeText(context, "Сохранено и переподключено", Toast.LENGTH_SHORT).show()
+                        client.startOrReconnect()
+                        try {
+                            NiobeForegroundService.start(context)
+                        } catch (_: Throwable) {
+                        }
+                        Toast.makeText(context, "Сохранено, подключаюсь...", Toast.LENGTH_SHORT).show()
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -489,8 +597,8 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
 private fun buildScanOptions(): ScanOptions = ScanOptions().apply {
     setDesiredBarcodeFormats(ScanOptions.QR_CODE)
     setPrompt("Наведите камеру на QR-код в Niobe на ПК")
-    setBeepEnabled(false)
-    setOrientationLocked(false)
+    setBeepEnabled(true)
+    setOrientationLocked(true)
 }
 
 @Composable
