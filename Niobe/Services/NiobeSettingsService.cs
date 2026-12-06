@@ -1,0 +1,351 @@
+using System;
+using System.IO;
+using System.Text.Json;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace Niobe.Services
+{
+    public sealed class HappServerConfig
+    {
+        public string Name { get; set; } = "";
+        public string Flag { get; set; } = "";
+        public string Host { get; set; } = "";
+        public int Port { get; set; } = 443;
+    }
+
+    public sealed class NiobeSettings
+    {
+        // Appearance
+        public string ThemePreset { get; set; } = "Obsidian";
+        public string AccentHex { get; set; } = "#8EA2FF";
+        public double PanelOpacity { get; set; } = 1.0;
+        public double CornerRadius { get; set; } = 26.0;
+        public double BorderBrightness { get; set; } = 0.35;
+
+        // Pill & Wave
+        public bool ShowCompactClock { get; set; } = true;
+        public bool ShowCompactWave { get; set; } = true;
+        public bool ShowCompactCover { get; set; } = true;
+        public bool ShowCompactStatus { get; set; } = true;
+        public double TopOffset { get; set; } = 8.0;
+        public string WaveStyle { get; set; } = "Rainbow";
+        public bool AdaptivePlayerGlow { get; set; } = true;
+
+        // Behavior & Fullscreen
+        public string ExpandTrigger { get; set; } = "Hover";
+        public int CollapseDelayMs { get; set; } = 320;
+        public int HideTimerSeconds { get; set; } = 10;
+        public string FullscreenMode { get; set; } = "Mini";
+
+        // Modules, Clipboard & System
+        public bool ShowHappVpn { get; set; } = true;
+        public string HappExePath { get; set; } = "";
+        public string HappSubscriptionUrl { get; set; } = "";
+        public List<HappServerConfig> HappServers { get; set; } = new();
+        public bool ShowQuickTiles { get; set; } = true;
+        public bool ShowTrackToasts { get; set; } = true;
+        public string CaptureProvider { get; set; } = "Niobe";
+        public string ScreenshotsFolder { get; set; } = "";
+        public string RecordingsFolder { get; set; } = "";
+        public int RecordFps { get; set; } = 60;
+        public string RecordQuality { get; set; } = "High";
+        public bool RecordShowCursor { get; set; } = true;
+        public bool RecordSystemAudio { get; set; } = true;
+        public bool RecordMicrophone { get; set; } = false;
+        public string RecordMicDeviceId { get; set; } = "";
+        public double RecordMicGain { get; set; } = 1.0;
+        public string RecordDefaultMode { get; set; } = "Region";
+        public bool SwapMainColumns { get; set; } = false;
+        public bool SwapLeftBlocks { get; set; } = false;
+        public bool SwapRightBlocks { get; set; } = false;
+        public List<string> QuickTileOrder { get; set; } = new() { "crop", "fullscreen", "ocr", "qr", "record", "command" };
+        public List<string> HiddenQuickTiles { get; set; } = new();
+        public bool InterceptWinV { get; set; } = true;
+        public int ClipboardHistoryLimit { get; set; } = 30;
+        public bool ClipboardRmbPreview { get; set; } = true;
+        public bool LaunchAtStartup { get; set; } = false;
+        public int MonitorIndex { get; set; } = 0; // 0 = Primary / Auto
+    }
+
+    public readonly record struct ThemePalette(
+        Color PillBg,
+        Color CardBg,
+        Color InnerBg,
+        Color CardBorder,
+        Color PillBorder,
+        string DisplayName);
+
+    public sealed class NiobeSettingsService
+    {
+        private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        private const string StartupValueName = "Niobe";
+        private readonly string _settingsPath;
+
+        public NiobeSettings Current { get; private set; } = new();
+
+        public static readonly (string Key, string Label, Color Swatch)[] ThemePresets = new[]
+        {
+            ("Obsidian", "Obsidian", Color.FromRgb(10, 10, 14)),
+            ("OledBlack", "OLED Pure", Color.FromRgb(0, 0, 0)),
+            ("Midnight", "Midnight", Color.FromRgb(12, 16, 30)),
+            ("Graphite", "Graphite", Color.FromRgb(26, 26, 32)),
+            ("Glass", "Frosted", Color.FromRgb(18, 20, 28))
+        };
+
+        public static readonly string[] AccentPaletteHexes = new[]
+        {
+            "#8EA2FF",
+            "#30D158",
+            "#FF453A",
+            "#FF9F0A",
+            "#BF5AF2",
+            "#5AC8FA",
+            "#FF6482",
+            "#FFFFFF"
+        };
+
+        public NiobeSettingsService()
+        {
+            string appDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Niobe");
+            Directory.CreateDirectory(appDir);
+            _settingsPath = Path.Combine(appDir, "settings.json");
+        }
+
+        public NiobeSettings Load()
+        {
+            try
+            {
+                if (File.Exists(_settingsPath))
+                {
+                    string json = File.ReadAllText(_settingsPath);
+                    var loaded = JsonSerializer.Deserialize<NiobeSettings>(json);
+                    if (loaded != null)
+                    {
+                        Current = ClampSettings(loaded);
+                    }
+                }
+            }
+            catch
+            {
+                Current = new NiobeSettings();
+            }
+
+            // Sync startup flag with actual Windows Run registry key
+            Current.LaunchAtStartup = IsStartupEnabledInRegistry();
+            return Current;
+        }
+
+        public void Save()
+        {
+            try
+            {
+                Current = ClampSettings(Current);
+                string json = JsonSerializer.Serialize(Current, new JsonSerializerOptions { WriteIndented = true });
+                string tempPath = _settingsPath + ".tmp";
+                File.WriteAllText(tempPath, json);
+                File.Move(tempPath, _settingsPath, overwrite: true);
+            }
+            catch { }
+        }
+
+        public void ResetToDefaults()
+        {
+            Current = new NiobeSettings();
+            ApplyStartupRegistry(false);
+            Save();
+        }
+
+        public bool IsStartupEnabledInRegistry()
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(StartupRegPath, false);
+                return key?.GetValue(StartupValueName) is string val && !string.IsNullOrWhiteSpace(val);
+            }
+            catch
+            {
+                return Current.LaunchAtStartup;
+            }
+        }
+
+        public void ApplyStartupRegistry(bool enable)
+        {
+            Current.LaunchAtStartup = enable;
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(StartupRegPath, true);
+                if (key == null) return;
+
+                if (enable)
+                {
+                    string? exePath = Environment.ProcessPath;
+                    if (!string.IsNullOrEmpty(exePath))
+                    {
+                        key.SetValue(StartupValueName, $"\"{exePath}\"");
+                    }
+                }
+                else
+                {
+                    key.DeleteValue(StartupValueName, false);
+                }
+            }
+            catch { }
+        }
+
+        public static Color ParseHexColor(string? hex, Color fallback)
+        {
+            if (string.IsNullOrWhiteSpace(hex)) return fallback;
+            try
+            {
+                var obj = ColorConverter.ConvertFromString(hex.Trim());
+                if (obj is Color c) return c;
+            }
+            catch { }
+            return fallback;
+        }
+
+        public static ThemePalette GetThemeColors(string preset, double opacity, double borderBrightness)
+        {
+            opacity = Math.Clamp(opacity, 0.70, 1.0);
+            borderBrightness = Math.Clamp(borderBrightness, 0.0, 1.0);
+
+            Color pillBase;
+            Color cardBase;
+            Color innerBase;
+            string name;
+
+            switch (preset)
+            {
+                case "OledBlack":
+                    pillBase = Color.FromRgb(0, 0, 0);
+                    cardBase = Color.FromRgb(7, 7, 9);
+                    innerBase = Color.FromRgb(12, 12, 15);
+                    name = "OLED Pure";
+                    break;
+                case "Midnight":
+                    pillBase = Color.FromRgb(10, 13, 24);
+                    cardBase = Color.FromRgb(16, 20, 34);
+                    innerBase = Color.FromRgb(22, 27, 44);
+                    name = "Midnight Blue";
+                    break;
+                case "Graphite":
+                    pillBase = Color.FromRgb(20, 20, 24);
+                    cardBase = Color.FromRgb(28, 28, 34);
+                    innerBase = Color.FromRgb(35, 35, 42);
+                    name = "Graphite";
+                    break;
+                case "Glass":
+                    pillBase = Color.FromRgb(16, 18, 26);
+                    cardBase = Color.FromRgb(24, 27, 38);
+                    innerBase = Color.FromRgb(30, 34, 48);
+                    if (opacity > 0.90) opacity = 0.88;
+                    name = "Frosted Glass";
+                    break;
+                default: // "Obsidian"
+                    pillBase = Color.FromRgb(0, 0, 0);
+                    cardBase = Color.FromRgb(18, 18, 20);
+                    innerBase = Color.FromRgb(22, 22, 26);
+                    name = "Deep Obsidian";
+                    break;
+            }
+
+            byte alpha = (byte)Math.Clamp((int)Math.Round(opacity * 255.0), 165, 255);
+            Color pillBg = Color.FromArgb(alpha, pillBase.R, pillBase.G, pillBase.B);
+
+            byte cardAlpha = (byte)Math.Clamp((int)Math.Round(Math.Min(1.0, opacity + 0.06) * 255.0), 180, 255);
+            Color cardBg = Color.FromArgb(cardAlpha, cardBase.R, cardBase.G, cardBase.B);
+            Color innerBg = Color.FromArgb(cardAlpha, innerBase.R, innerBase.G, innerBase.B);
+
+            // Border brightness scales border tone from subtle (#14141A) up to crisp (#686882)
+            byte bPill = (byte)Math.Clamp((int)Math.Round(22 + borderBrightness * 68), 16, 120);
+            byte bCard = (byte)Math.Clamp((int)Math.Round(24 + borderBrightness * 62), 18, 115);
+
+            Color pillBorder = preset == "Midnight"
+                ? Color.FromRgb((byte)Math.Max(0, bPill - 4), bPill, (byte)Math.Min(255, bPill + 18))
+                : Color.FromRgb(bPill, bPill, (byte)Math.Min(255, bPill + 6));
+            Color cardBorder = preset == "Midnight"
+                ? Color.FromRgb((byte)Math.Max(0, bCard - 4), bCard, (byte)Math.Min(255, bCard + 18))
+                : Color.FromRgb(bCard, bCard, (byte)Math.Min(255, bCard + 6));
+
+            return new ThemePalette(pillBg, cardBg, innerBg, cardBorder, pillBorder, name);
+        }
+
+        public static string GetEffectiveScreenshotsFolder(NiobeSettings s) =>
+            !string.IsNullOrWhiteSpace(s.ScreenshotsFolder)
+                ? s.ScreenshotsFolder
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Screenshots");
+
+        public static string GetEffectiveRecordingsFolder(NiobeSettings s) =>
+            !string.IsNullOrWhiteSpace(s.RecordingsFolder)
+                ? s.RecordingsFolder
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Niobe Captures");
+
+        public static readonly string[] DefaultQuickTileOrder = new[]
+        {
+            "crop", "fullscreen", "ocr", "qr", "record", "command"
+        };
+
+        private static NiobeSettings ClampSettings(NiobeSettings s)
+        {
+            s.PanelOpacity = Math.Clamp(s.PanelOpacity, 0.70, 1.0);
+            s.CornerRadius = Math.Clamp(s.CornerRadius, 14.0, 30.0);
+            s.BorderBrightness = Math.Clamp(s.BorderBrightness, 0.0, 1.0);
+            s.TopOffset = Math.Clamp(s.TopOffset, 0.0, 24.0);
+            s.CollapseDelayMs = Math.Clamp(s.CollapseDelayMs, 150, 1000);
+            s.HideTimerSeconds = Math.Clamp(s.HideTimerSeconds, 5, 120);
+            s.ClipboardHistoryLimit = Math.Clamp(s.ClipboardHistoryLimit, 5, 100);
+            s.RecordFps = s.RecordFps <= 30 ? 30 : 60;
+            s.RecordMicGain = Math.Clamp(s.RecordMicGain, 0.5, 2.0);
+            if (s.MonitorIndex < 0) s.MonitorIndex = 0;
+
+            s.QuickTileOrder ??= new List<string>();
+            var cleanedOrder = new List<string>(DefaultQuickTileOrder.Length);
+            foreach (string id in s.QuickTileOrder)
+            {
+                if (Array.IndexOf(DefaultQuickTileOrder, id) >= 0 && !cleanedOrder.Contains(id))
+                    cleanedOrder.Add(id);
+            }
+            foreach (string defId in DefaultQuickTileOrder)
+            {
+                if (!cleanedOrder.Contains(defId))
+                    cleanedOrder.Add(defId);
+            }
+            s.QuickTileOrder = cleanedOrder;
+
+            s.HiddenQuickTiles ??= new List<string>();
+            s.HiddenQuickTiles = s.HiddenQuickTiles
+                .Where(id => Array.IndexOf(DefaultQuickTileOrder, id) >= 0)
+                .Distinct()
+                .ToList();
+            s.HappExePath = (s.HappExePath ?? "").Trim();
+            s.HappSubscriptionUrl = (s.HappSubscriptionUrl ?? "").Trim();
+            s.HappServers ??= new List<HappServerConfig>();
+            var cleanedServers = new List<HappServerConfig>(s.HappServers.Count);
+            foreach (var srv in s.HappServers)
+            {
+                if (srv == null) continue;
+                string name = (srv.Name ?? "").Trim();
+                string host = (srv.Host ?? "").Trim();
+                if (string.IsNullOrEmpty(name) && string.IsNullOrEmpty(host)) continue;
+                cleanedServers.Add(new HappServerConfig
+                {
+                    Name = string.IsNullOrEmpty(name) ? host : name,
+                    Flag = (srv.Flag ?? "").Trim(),
+                    Host = host,
+                    Port = (srv.Port >= 1 && srv.Port <= 65535) ? srv.Port : 443
+                });
+            }
+            s.HappServers = cleanedServers;
+
+            if (s.HiddenQuickTiles.Count >= DefaultQuickTileOrder.Length)
+            {
+                s.HiddenQuickTiles.RemoveAt(s.HiddenQuickTiles.Count - 1);
+            }
+
+            return s;
+        }
+    }
+}

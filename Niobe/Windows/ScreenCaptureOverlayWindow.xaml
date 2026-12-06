@@ -1,0 +1,224 @@
+<Window x:Class="Niobe.Windows.ScreenCaptureOverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Niobe Capture"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="#000000"
+        Foreground="#F2F2F7"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Cursor="Cross"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        KeyDown="Window_KeyDown"
+        MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
+        MouseMove="Overlay_MouseMove"
+        MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
+        MouseRightButtonUp="Overlay_MouseRightButtonUp">
+
+    <Window.Resources>
+        <Style x:Key="CapToolBtn" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#C8C8D4"/>
+            <Setter Property="FontFamily" Value="{StaticResource FluentIconFont}"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Width" Value="28"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Margin" Value="1.5,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bg"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#24242E"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#2F2F3C"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CapPrimaryBtn" TargetType="Button">
+            <Setter Property="Background" Value="#283254"/>
+            <Setter Property="BorderBrush" Value="#5C74C8"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="Height" Value="28"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="3,0,2,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bg"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#344270"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="bg" Property="Background" Value="#202844"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="RootGrid">
+        <!-- 1. Frozen Virtual Desktop Snapshot -->
+        <Image x:Name="FrozenScreenImage" Stretch="Fill" SnapsToDevicePixels="True"
+               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+
+        <!-- 2. User Annotations Layer -->
+        <Canvas x:Name="AnnotationCanvas" IsHitTestVisible="False"/>
+
+        <!-- 3. Hardware-Friendly 4-Rect Dimming + Selection Border, Handles, Badges & Toolbar -->
+        <Canvas x:Name="SelectionUiCanvas" Background="Transparent">
+            <Rectangle x:Name="DimTop"    Fill="#8E06060A" IsHitTestVisible="False"/>
+            <Rectangle x:Name="DimBottom" Fill="#8E06060A" IsHitTestVisible="False"/>
+            <Rectangle x:Name="DimLeft"   Fill="#8E06060A" IsHitTestVisible="False"/>
+            <Rectangle x:Name="DimRight"  Fill="#8E06060A" IsHitTestVisible="False"/>
+
+            <!-- Top Center Hint Banner (no expensive full-screen blur shadow during drag) -->
+            <Border x:Name="HintBanner"
+                    Canvas.Top="24"
+                    CornerRadius="12"
+                    Background="#F0101016"
+                    BorderBrush="#2E2E3A"
+                    BorderThickness="1"
+                    Padding="14,7"
+                    IsHitTestVisible="False">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse x:Name="HintAccentDot" Width="7" Height="7" Fill="#8EA2FF" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="HintText" Text="Выделите область · Esc — отмена"
+                               Foreground="#EAEAF2" FontSize="12" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Crisp Selection Outline -->
+            <Border x:Name="SelectionBorder"
+                    BorderBrush="#8EA2FF"
+                    BorderThickness="1.5"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False"/>
+
+            <!-- Blur Preview Box while dragging blur tool -->
+            <Rectangle x:Name="BlurDraftRect"
+                       Stroke="#8EA2FF"
+                       StrokeThickness="1.2"
+                       StrokeDashArray="4,3"
+                       Fill="#248EA2FF"
+                       Visibility="Collapsed"
+                       IsHitTestVisible="False"/>
+
+            <!-- Live Dimensions Pill -->
+            <Border x:Name="SizeBadgeBorder"
+                    MinWidth="68"
+                    CornerRadius="7"
+                    Background="#F0101016"
+                    BorderBrush="#2E2E3A"
+                    BorderThickness="1"
+                    Padding="8,3"
+                    Visibility="Collapsed"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="SizeBadgeText" Text="0 × 0" Foreground="#F2F2F7" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            </Border>
+
+            <!-- 8 Corner & Edge Resize Handles -->
+            <Ellipse x:Name="H_NW" Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_N"  Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_NE" Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_E"  Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_SE" Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_S"  Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_SW" Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Ellipse x:Name="H_W"  Width="9" Height="9" Fill="#FFFFFF" Stroke="#8EA2FF" StrokeThickness="1.5" Visibility="Collapsed" IsHitTestVisible="False"/>
+
+            <!-- Floating Niobe Obsidian Toolbar -->
+            <Border x:Name="ActionToolbarBorder"
+                    CornerRadius="12"
+                    Background="#F4101016"
+                    BorderBrush="#2E2E3C"
+                    BorderThickness="1"
+                    Padding="6,4"
+                    Visibility="Collapsed"
+                    Cursor="Arrow"
+                    MouseLeftButtonDown="Toolbar_MouseLeftButtonDown"
+                    MouseLeftButtonUp="Toolbar_MouseLeftButtonUp">
+                <Border.Effect>
+                    <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.75"/>
+                </Border.Effect>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Annotation Tools -->
+                    <Button x:Name="ToolArrowBtn" Style="{StaticResource CapToolBtn}" Content="&#xE72A;" Click="ToolArrow_Click" ToolTip="Стрелка"/>
+                    <Button x:Name="ToolRectBtn" Style="{StaticResource CapToolBtn}" Content="&#xE739;" Click="ToolRect_Click" ToolTip="Рамка"/>
+                    <Button x:Name="ToolPenBtn" Style="{StaticResource CapToolBtn}" Content="&#xEE56;" Click="ToolPen_Click" ToolTip="Карандаш"/>
+                    <Button x:Name="ToolBlurBtn" Style="{StaticResource CapToolBtn}" Content="&#xE91B;" Click="ToolBlur_Click" ToolTip="Размытие (блюр)"/>
+
+                    <!-- Color Swatches -->
+                    <StackPanel x:Name="ColorSwatchesPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,4,0">
+                        <Border x:Name="ColorDot0" Width="16" Height="16" CornerRadius="8" Margin="2,0" BorderThickness="1.5" BorderBrush="#FFFFFF" Cursor="Hand" MouseLeftButtonDown="ColorDot_Click" Tag="#FF453A">
+                            <Ellipse Width="10" Height="10" Fill="#FF453A"/>
+                        </Border>
+                        <Border x:Name="ColorDot1" Width="16" Height="16" CornerRadius="8" Margin="2,0" BorderThickness="1.5" BorderBrush="Transparent" Cursor="Hand" MouseLeftButtonDown="ColorDot_Click" Tag="#FF9F0A">
+                            <Ellipse Width="10" Height="10" Fill="#FF9F0A"/>
+                        </Border>
+                        <Border x:Name="ColorDot2" Width="16" Height="16" CornerRadius="8" Margin="2,0" BorderThickness="1.5" BorderBrush="Transparent" Cursor="Hand" MouseLeftButtonDown="ColorDot_Click" Tag="#30D158">
+                            <Ellipse Width="10" Height="10" Fill="#30D158"/>
+                        </Border>
+                        <Border x:Name="ColorDot3" Width="16" Height="16" CornerRadius="8" Margin="2,0" BorderThickness="1.5" BorderBrush="Transparent" Cursor="Hand" MouseLeftButtonDown="ColorDot_Click" Tag="#8EA2FF">
+                            <Ellipse Width="10" Height="10" Fill="#8EA2FF"/>
+                        </Border>
+                        <Border x:Name="ColorDot4" Width="16" Height="16" CornerRadius="8" Margin="2,0" BorderThickness="1.5" BorderBrush="Transparent" Cursor="Hand" MouseLeftButtonDown="ColorDot_Click" Tag="#FFFFFF">
+                            <Ellipse Width="10" Height="10" Fill="#FFFFFF"/>
+                        </Border>
+                    </StackPanel>
+
+                    <Button x:Name="ToolUndoBtn" Style="{StaticResource CapToolBtn}" Content="&#xE7A7;" Click="ToolUndo_Click" ToolTip="Отменить (Ctrl+Z)"/>
+
+                    <!-- Divider -->
+                    <Border Width="1" Height="18" Background="#282836" Margin="5,0"/>
+
+                    <!-- Capture Actions -->
+                    <Button Style="{StaticResource CapToolBtn}" Content="&#xE718;" Foreground="#8EA2FF" Click="ActionPin_Click" ToolTip="Закрепить поверх окон (P)"/>
+                    <Button Style="{StaticResource CapToolBtn}" Content="&#xE8C1;" Foreground="#BF5AF2" Click="ActionOcr_Click" ToolTip="Распознать текст (T)"/>
+                    <Button Style="{StaticResource CapToolBtn}" Content="&#xE7C8;" Foreground="#FF453A" Click="ActionRecord_Click" ToolTip="Записать эту область"/>
+                    <Button Style="{StaticResource CapToolBtn}" Content="&#xE74E;" Foreground="#5AC8FA" Click="ActionSave_Click" ToolTip="Сохранить PNG (Ctrl+S)"/>
+
+                    <Button x:Name="CopyPrimaryBtn" Style="{StaticResource CapPrimaryBtn}" Click="ActionCopy_Click" ToolTip="Копировать (Enter)">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource FluentIconFont}" FontSize="11.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Копировать" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <Button Style="{StaticResource CapToolBtn}" Content="&#xE711;" Foreground="#A8A8B8" Click="ActionCancel_Click" ToolTip="Отмена (Esc)"/>
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>

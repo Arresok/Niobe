@@ -1,0 +1,2332 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Microsoft.Win32;
+using Niobe.Helpers;
+using Niobe.Native;
+using Niobe.Services;
+
+namespace Niobe
+{
+    public partial class MainWindow
+    {
+        #region Settings & Customization
+
+        private void ApplySettingsToUI()
+        {
+            _shimmerStaticApplied = false;
+            _waveStaticApplied = false;
+            _userAccentColor = NiobeSettingsService.ParseHexColor(_settings.AccentHex, Color.FromRgb(142, 162, 255));
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+
+            if (PillBorder != null)
+            {
+                PillBorder.Background = UiBrushes.Get(theme.PillBg);
+                if (!(_isFullscreenMode && _settings.FullscreenMode == "Mini" && !_isExpanded))
+                {
+                    PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+                    PillBorder.CornerRadius = _isExpanded
+                        ? new CornerRadius(_settings.CornerRadius)
+                        : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+                }
+            }
+
+            var cardBgBrush = UiBrushes.Get(theme.CardBg);
+            var cardBorderBrush = UiBrushes.Get(theme.CardBorder);
+
+            if (VolumeCardBorder != null)
+            {
+                VolumeCardBorder.Background = cardBgBrush;
+                VolumeCardBorder.BorderBrush = cardBorderBrush;
+            }
+            if (HappVpnCard != null)
+            {
+                HappVpnCard.Background = cardBgBrush;
+                HappVpnCard.BorderBrush = cardBorderBrush;
+            }
+            if (ClipboardCardBorder != null)
+            {
+                ClipboardCardBorder.Background = cardBgBrush;
+                ClipboardCardBorder.BorderBrush = cardBorderBrush;
+            }
+            if (ShelfCardBorder != null)
+            {
+                ShelfCardBorder.Background = cardBgBrush;
+                ShelfCardBorder.BorderBrush = cardBorderBrush;
+            }
+            if (ControlsThemeSubtitle != null)
+            {
+                ControlsThemeSubtitle.Text = theme.DisplayName;
+            }
+
+            var accentBrush = UiBrushes.Get(_userAccentColor);
+            if (CompactTag != null)
+            {
+                CompactTag.Foreground = accentBrush;
+            }
+            if (PinButton != null && _isPinned)
+            {
+                PinButton.Foreground = accentBrush;
+            }
+            if (!_settings.AdaptivePlayerGlow)
+            {
+                UpdatePlayerCardShimmer(0, _mediaService.IsPlaying);
+            }
+
+            bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
+            if (!isFsMini)
+            {
+                if (RootLayoutGrid != null) RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+                if (ClockText != null) ClockText.Visibility = _settings.ShowCompactClock ? Visibility.Visible : Visibility.Collapsed;
+                if (WaveVisualizerBorder != null) WaveVisualizerBorder.Visibility = _settings.ShowCompactWave ? Visibility.Visible : Visibility.Collapsed;
+                if (CompactStatusPanel != null) CompactStatusPanel.Visibility = _settings.ShowCompactStatus ? Visibility.Visible : Visibility.Collapsed;
+                if (TrackCoverBorder != null)
+                {
+                    TrackCoverBorder.Visibility = (_hasTrackCover && _settings.ShowCompactCover) ? Visibility.Visible : Visibility.Collapsed;
+                }
+            }
+
+            _collapseDebounceTimer.Interval = TimeSpan.FromMilliseconds(_settings.CollapseDelayMs);
+            if (TimerHideButton != null)
+            {
+                TimerHideButton.ToolTip = $"Скрыть Niobe на {_settings.HideTimerSeconds} сек.";
+            }
+
+            ApplyMainLayoutToUI();
+
+            if (!_isHiddenForCapture && _isFullscreenMode && !_isExpanded)
+            {
+                if (_settings.FullscreenMode == "Hide")
+                {
+                    Visibility = Visibility.Collapsed;
+                }
+                else if (_settings.FullscreenMode == "Normal")
+                {
+                    if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
+                    ApplyNormalCompactLayout(false);
+                }
+                else
+                {
+                    if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
+                    ApplyFullscreenCompactLayout(false);
+                }
+            }
+            else if (!_isExpanded)
+            {
+                UpdatePillWidth(false);
+            }
+
+            PositionWindowOnSelectedMonitor();
+        }
+
+        private void SettingsButton_Click(object sender, RoutedEventArgs e)
+        {
+            OpenSettingsDialog(_activeSettingsCategory);
+        }
+
+        private void OpenSettingsDialog(int category = 0)
+        {
+            if (SettingsOverlay == null) return;
+
+            if (SourcesMixerOverlay != null && SourcesMixerOverlay.Visibility == Visibility.Visible)
+            {
+                SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
+                SourcesMixerOverlay.Visibility = Visibility.Collapsed;
+                SourcesMixerOverlay.Opacity = 0.0;
+            }
+
+            _activeSettingsCategory = Math.Clamp(category, 0, 6);
+            UpdateSettingsNavVisuals();
+            RenderSettingsCategory(_activeSettingsCategory);
+
+            Win32.SetActivatable(_hWnd, true);
+            SettingsOverlay.Visibility = Visibility.Visible;
+            var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = FluidEaseOut
+            };
+            SettingsOverlay.BeginAnimation(OpacityProperty, fadeIn);
+        }
+
+        private void CloseSettingsDialog_Click(object sender, RoutedEventArgs e)
+        {
+            CloseSettingsDialog();
+        }
+
+        private void CloseSettingsDialog_Click(object sender, MouseButtonEventArgs e)
+        {
+            CloseSettingsDialog();
+            e.Handled = true;
+        }
+
+        private void CloseSettingsDialog()
+        {
+            Win32.SetActivatable(_hWnd, false);
+            if (SettingsOverlay == null || SettingsOverlay.Visibility != Visibility.Visible) return;
+            var fadeOut = new DoubleAnimation(SettingsOverlay.Opacity, 0.0, TimeSpan.FromMilliseconds(150))
+            {
+                EasingFunction = FluidEaseIn
+            };
+            fadeOut.Completed += (s, e) =>
+            {
+                SettingsOverlay.Visibility = Visibility.Collapsed;
+                Win32.SetActivatable(_hWnd, false);
+            };
+            SettingsOverlay.BeginAnimation(OpacityProperty, fadeOut);
+        }
+
+        private void SettingsCategory_Click(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag != null && int.TryParse(btn.Tag.ToString(), out int cat))
+            {
+                _activeSettingsCategory = Math.Clamp(cat, 0, 6);
+                UpdateSettingsNavVisuals();
+                RenderSettingsCategory(_activeSettingsCategory);
+            }
+        }
+
+        private void SettingsReset_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            _settingsService.ResetToDefaults();
+            _clipboardService.SetMaxEntries(_settings.ClipboardHistoryLimit);
+            HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+            ApplySettingsToUI();
+            if (_isExpanded && _activeTabIndex == 1)
+                RenderClipboardHistory();
+            else
+                _clipboardDirty = true;
+            RenderSettingsCategory(_activeSettingsCategory);
+            ShowTemporaryStatus("Настройки сброшены по умолчанию", 2.5);
+        }
+
+        private void UpdateSettingsNavVisuals()
+        {
+            var navBtns = new[] { SettingsCatBtn0, SettingsCatBtn1, SettingsCatBtn2, SettingsCatBtn3, SettingsCatBtn4, SettingsCatBtn5, SettingsCatBtn6 };
+            var activeBg = UiBrushes.Get(30, 30, 42);
+            var activeBorder = UiBrushes.Get(56, 56, 78);
+
+            for (int i = 0; i < navBtns.Length; i++)
+            {
+                var btn = navBtns[i];
+                if (btn == null) continue;
+                bool active = i == _activeSettingsCategory;
+                btn.Background = active ? activeBg : Brushes.Transparent;
+                btn.BorderBrush = active ? activeBorder : Brushes.Transparent;
+            }
+        }
+
+        private void RenderSettingsCategory(int category)
+        {
+            if (SettingsContentContainer == null) return;
+            SettingsContentContainer.Children.Clear();
+
+            switch (category)
+            {
+                case 0:
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ТЕМА ОФОРМЛЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateThemePresetGrid());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("АКЦЕНТНЫЙ ЦВЕТ"));
+                    SettingsContentContainer.Children.Add(CreateAccentSwatchGrid());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ГЕОМЕТРИЯ И ПРОЗРАЧНОСТЬ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Прозрачность панели",
+                        "Непрозрачность фона острова и карточек",
+                        70, 100, Math.Round(_settings.PanelOpacity * 100.0),
+                        v => $"{Math.Round(v)}%",
+                        v =>
+                        {
+                            _settings.PanelOpacity = Math.Round(v) / 100.0;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Скругление углов",
+                        "Радиус скругления краёв окна",
+                        14, 30, _settings.CornerRadius,
+                        v => $"{Math.Round(v)} px",
+                        v =>
+                        {
+                            _settings.CornerRadius = Math.Round(v);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Яркость контура",
+                        "Контрастность обводки вокруг Niobe и карточек",
+                        0, 100, Math.Round(_settings.BorderBrightness * 100.0),
+                        v => $"{Math.Round(v)}%",
+                        v =>
+                        {
+                            _settings.BorderBrightness = Math.Round(v) / 100.0;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+                    break;
+
+                case 1:
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЭЛЕМЕНТЫ КОМПАКТНОЙ ПИЛЮЛИ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Показывать часы", "Отображение системного времени слева",
+                        _settings.ShowCompactClock,
+                        val => { _settings.ShowCompactClock = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Аудио-волна", "Анимированная спектральная капсула рядом с треком",
+                        _settings.ShowCompactWave,
+                        val => { _settings.ShowCompactWave = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Обложка трека", "Иконка приложения или обложка альбома в свёрнутом виде",
+                        _settings.ShowCompactCover,
+                        val => { _settings.ShowCompactCover = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Статус воспроизведения", "Зелёный индикатор и плашка Play / Pause справа",
+                        _settings.ShowCompactStatus,
+                        val => { _settings.ShowCompactStatus = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Отступ от верхнего края",
+                        "Смещение компактной пилюли сверху экрана",
+                        0, 24, _settings.TopOffset,
+                        v => $"{Math.Round(v)} px",
+                        v =>
+                        {
+                            _settings.TopOffset = Math.Round(v);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("АУДИО-ВОЛНА И ПОДСВЕТКА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Стиль волны",
+                        "Цветовая схема анимации полосок",
+                        new[]
+                        {
+                            ("Радуга", "Rainbow"),
+                            ("Обложка", "Cover"),
+                            ("Акцент", "Accent"),
+                            ("Выкл", "Off")
+                        },
+                        _settings.WaveStyle,
+                        val => { _settings.WaveStyle = val; _waveStaticApplied = false; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Живая подсветка плеера",
+                        "Переливающийся градиент карточки под цвета обложки",
+                        _settings.AdaptivePlayerGlow,
+                        val => { _settings.AdaptivePlayerGlow = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    break;
+
+                case 2:
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РАСКРЫТИЕ И АВТОСКРЫТИЕ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Способ раскрытия",
+                        "Как открывается панель с компактной пилюли",
+                        new[]
+                        {
+                            ("Наведение", "Hover"),
+                            ("Клик", "Click")
+                        },
+                        _settings.ExpandTrigger,
+                        val => { _settings.ExpandTrigger = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Задержка сворачивания",
+                        "Пауза после ухода курсора (если панель не закреплена)",
+                        150, 1000, _settings.CollapseDelayMs,
+                        v => $"{Math.Round(v)} мс",
+                        v =>
+                        {
+                            _settings.CollapseDelayMs = (int)Math.Round(v / 10.0) * 10;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Таймер временного скрытия",
+                        "Длительность скрытия при нажатии кнопки с часами",
+                        new[]
+                        {
+                            ("5с", 5),
+                            ("10с", 10),
+                            ("15с", 15),
+                            ("30с", 30),
+                            ("60с", 60)
+                        },
+                        _settings.HideTimerSeconds,
+                        val => { _settings.HideTimerSeconds = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЛНОЭКРАННЫЕ ПРИЛОЖЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Вид в полноэкранном режиме",
+                        "Поведение при играх или видео на весь экран",
+                        new[]
+                        {
+                            ("Мини-блок", "Mini"),
+                            ("Скрывать", "Hide"),
+                            ("Обычная", "Normal")
+                        },
+                        _settings.FullscreenMode,
+                        val => { _settings.FullscreenMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    break;
+
+                case 3:
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МОДУЛИ ГЛАВНОЙ ПАНЕЛИ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Блок HAPP VPN", "Переключатель VPN и быстрый выбор страны",
+                        _settings.ShowHappVpn,
+                        val => { _settings.ShowHappVpn = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Быстрые действия", "Плитки скриншотов, записи экрана, QR и распознавания текста",
+                        _settings.ShowQuickTiles,
+                        val => { _settings.ShowQuickTiles = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Тост при смене трека", "Краткое расширение пилюли с названием нового трека",
+                        _settings.ShowTrackToasts,
+                        val => { _settings.ShowTrackToasts = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БУФЕР ОБМЕНА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Перехват Win+V", "Открывать встроенный буфер Niobe вместо системного",
+                        _settings.InterceptWinV,
+                        val => { _settings.InterceptWinV = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Лимит истории",
+                        "Максимум хранимых элементов буфера",
+                        new[]
+                        {
+                            ("10", 10),
+                            ("20", 20),
+                            ("30", 30),
+                            ("50", 50)
+                        },
+                        _settings.ClipboardHistoryLimit,
+                        val =>
+                        {
+                            _settings.ClipboardHistoryLimit = val;
+                            _settingsService.Save();
+                            _clipboardService.SetMaxEntries(val);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Предпросмотр фото по ПКМ", "Увеличение изображения при зажатии правой кнопки мыши",
+                        _settings.ClipboardRmbPreview,
+                        val =>
+                        {
+                            _settings.ClipboardRmbPreview = val;
+                            _settingsService.Save();
+                            _clipboardDirty = true;
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СИСТЕМА И ЭКРАН"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Автозапуск с Windows", "Запускать Niobe автоматически при входе в систему",
+                        _settings.LaunchAtStartup,
+                        val => { _settingsService.ApplyStartupRegistry(val); _settingsService.Save(); }));
+
+                    var monitors = Win32.GetMonitors();
+                    var monitorChoices = new List<(string Label, int Value)> { ("Основной", 0) };
+                    for (int i = 0; i < monitors.Count; i++)
+                    {
+                        monitorChoices.Add(($"Экран {monitors[i].Index}", monitors[i].Index));
+                    }
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Монитор отображения",
+                        "На каком дисплее закреплять Niobe",
+                        monitorChoices.ToArray(),
+                        _settings.MonitorIndex,
+                        val => { _settings.MonitorIndex = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    break;
+
+                case 4: // Захват и запись
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПУТИ СОХРАНЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
+                        "Папка скриншотов",
+                        NiobeSettingsService.GetEffectiveScreenshotsFolder(_settings),
+                        path => { _settings.ScreenshotsFolder = path; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
+                        "Папка записей видео",
+                        NiobeSettingsService.GetEffectiveRecordingsFolder(_settings),
+                        path => { _settings.RecordingsFolder = path; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СКРИНШОТЫ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Инструмент захвата",
+                        "Встроенный быстрый оверлей Niobe или системные Ножницы",
+                        new[]
+                        {
+                            ("Niobe", "Niobe"),
+                            ("Ножницы", "Windows")
+                        },
+                        _settings.CaptureProvider,
+                        val => { _settings.CaptureProvider = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЗАПИСЬ ЭКРАНА (FFMPEG GPU)"));
+                    SettingsContentContainer.Children.Add(CreateFfmpegStatusRow());
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Режим плитки «Запись»",
+                        "Что делать при нажатии на плитку записи экрана",
+                        new[]
+                        {
+                            ("Область", "Region"),
+                            ("Весь экран", "FullScreen")
+                        },
+                        _settings.RecordDefaultMode,
+                        val => { _settings.RecordDefaultMode = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Частота кадров (FPS)",
+                        "Плавность записываемого видео",
+                        new[]
+                        {
+                            ("30 FPS", 30),
+                            ("60 FPS", 60)
+                        },
+                        _settings.RecordFps,
+                        val => { _settings.RecordFps = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Качество видео",
+                        "Баланс чёткости и размера файла MP4",
+                        new[]
+                        {
+                            ("Высокое", "High"),
+                            ("Среднее", "Medium"),
+                            ("Сжатое", "Compact")
+                        },
+                        _settings.RecordQuality,
+                        val => { _settings.RecordQuality = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Показывать курсор", "Записывать указатель мыши на видео",
+                        _settings.RecordShowCursor,
+                        val => { _settings.RecordShowCursor = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Системный звук (WASAPI)", "Захватывать аудио рабочего стола в итоговый MP4",
+                        _settings.RecordSystemAudio,
+                        val => { _settings.RecordSystemAudio = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МИКРОФОН ДЛЯ ЗАПИСИ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Записывать микрофон", "Накладывать голос с микрофона на видеозапись",
+                        _settings.RecordMicrophone,
+                        val => { _settings.RecordMicrophone = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateMicDeviceSelectorRow());
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Усиление микрофона",
+                        "Громкость голоса на итоговой записи (50% – 200%)",
+                        50, 200, Math.Round(_settings.RecordMicGain * 100.0),
+                        v => $"{Math.Round(v)}%",
+                        v =>
+                        {
+                            _settings.RecordMicGain = Math.Round(v) / 100.0;
+                            _settingsService.Save();
+                        }));
+                    break;
+
+                case 5: // Конструктор плиток и блоков
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РАСПОЛОЖЕНИЕ БЛОКОВ ГЛАВНОЙ ПАНЕЛИ"));
+                    SettingsContentContainer.Children.Add(CreateBlockLayoutBuilderCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БЫСТРЫЕ ПЛИТКИ (ПЕРЕТАЩИТЕ ИЛИ ИЗМЕНИТЕ ПОРЯДОК)"));
+                    SettingsContentContainer.Children.Add(CreateQuickTileBuilderGrid());
+                    break;
+
+                case 6: // HAPP VPN
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("КЛИЕНТ HAPP"));
+                    SettingsContentContainer.Children.Add(CreateHappClientStatusCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОДПИСКА (URL)"));
+                    SettingsContentContainer.Children.Add(CreateHappSubscriptionCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СЕРВЕРЫ В БЛОКЕ VPN"));
+                    SettingsContentContainer.Children.Add(CreateHappServersEditorCard());
+                    break;
+            }
+        }
+
+        private void ApplyMainLayoutToUI()
+        {
+            if (QuickTilesGrid == null || HappVpnCard == null || RightColumnGrid == null || LeftColumnGrid == null)
+                return;
+
+            bool showTiles = _settings.ShowQuickTiles;
+            bool showVpn = _settings.ShowHappVpn;
+
+            QuickTilesGrid.Visibility = showTiles ? Visibility.Visible : Visibility.Collapsed;
+            HappVpnCard.Visibility = showVpn ? Visibility.Visible : Visibility.Collapsed;
+
+            if (!showTiles && !showVpn)
+            {
+                RightColumnGrid.Visibility = Visibility.Collapsed;
+                Grid.SetColumn(LeftColumnGrid, 0);
+                Grid.SetColumnSpan(LeftColumnGrid, 2);
+                LeftColumnGrid.Margin = new Thickness(0);
+            }
+            else
+            {
+                RightColumnGrid.Visibility = Visibility.Visible;
+                Grid.SetColumnSpan(LeftColumnGrid, 1);
+
+                if (_settings.SwapMainColumns)
+                {
+                    if (MainCol0 != null) MainCol0.Width = new GridLength(1.0, GridUnitType.Star);
+                    if (MainCol1 != null) MainCol1.Width = new GridLength(1.42, GridUnitType.Star);
+                    Grid.SetColumn(RightColumnGrid, 0);
+                    Grid.SetColumn(LeftColumnGrid, 1);
+                    RightColumnGrid.Margin = new Thickness(0, 0, 10, 0);
+                    LeftColumnGrid.Margin = new Thickness(0);
+                }
+                else
+                {
+                    if (MainCol0 != null) MainCol0.Width = new GridLength(1.42, GridUnitType.Star);
+                    if (MainCol1 != null) MainCol1.Width = new GridLength(1.0, GridUnitType.Star);
+                    Grid.SetColumn(LeftColumnGrid, 0);
+                    Grid.SetColumn(RightColumnGrid, 1);
+                    LeftColumnGrid.Margin = new Thickness(0, 0, 10, 0);
+                    RightColumnGrid.Margin = new Thickness(0);
+                }
+            }
+
+            if (PlayerCardBorder != null && VolumeCardBorder != null && LeftRow0 != null && LeftRow1 != null)
+            {
+                if (_settings.SwapLeftBlocks)
+                {
+                    LeftRow0.Height = GridLength.Auto;
+                    LeftRow1.Height = new GridLength(1, GridUnitType.Star);
+                    Grid.SetRow(VolumeCardBorder, 0);
+                    Grid.SetRow(PlayerCardBorder, 1);
+                    VolumeCardBorder.Margin = new Thickness(0);
+                    PlayerCardBorder.Margin = new Thickness(0, 8, 0, 0);
+                }
+                else
+                {
+                    LeftRow0.Height = new GridLength(1, GridUnitType.Star);
+                    LeftRow1.Height = GridLength.Auto;
+                    Grid.SetRow(PlayerCardBorder, 0);
+                    Grid.SetRow(VolumeCardBorder, 1);
+                    PlayerCardBorder.Margin = new Thickness(0);
+                    VolumeCardBorder.Margin = new Thickness(0, 8, 0, 0);
+                }
+            }
+
+            if (RightRow0 != null && RightRow1 != null)
+            {
+                if (_settings.SwapRightBlocks && showTiles && showVpn)
+                {
+                    RightRow0.Height = new GridLength(1, GridUnitType.Star);
+                    RightRow1.Height = GridLength.Auto;
+                    Grid.SetRow(HappVpnCard, 0);
+                    Grid.SetRow(QuickTilesGrid, 1);
+                    HappVpnCard.Margin = new Thickness(0);
+                    QuickTilesGrid.Margin = new Thickness(0, 8, 0, 0);
+                }
+                else
+                {
+                    RightRow0.Height = GridLength.Auto;
+                    RightRow1.Height = new GridLength(1, GridUnitType.Star);
+                    Grid.SetRow(QuickTilesGrid, 0);
+                    Grid.SetRow(HappVpnCard, 1);
+                    QuickTilesGrid.Margin = new Thickness(0);
+                    HappVpnCard.Margin = showTiles ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+                }
+            }
+
+            ApplyQuickTilesLayout();
+        }
+
+        private void ApplyQuickTilesLayout()
+        {
+            var tileMap = new Dictionary<string, Button?>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["crop"] = TileCropBtn,
+                ["fullscreen"] = TileFullScreenBtn,
+                ["ocr"] = TileOcrBtn,
+                ["qr"] = TileQrBtn,
+                ["record"] = RecordTileButton,
+                ["command"] = TileCommandBtn
+            };
+
+            var visibleTiles = new List<Button>();
+            var hiddenSet = new HashSet<string>(_settings.HiddenQuickTiles, StringComparer.OrdinalIgnoreCase);
+
+            foreach (string id in _settings.QuickTileOrder)
+            {
+                if (!tileMap.TryGetValue(id, out var btn) || btn == null) continue;
+                if (hiddenSet.Contains(id))
+                {
+                    btn.Visibility = Visibility.Collapsed;
+                    Grid.SetColumnSpan(btn, 1);
+                }
+                else
+                {
+                    btn.Visibility = Visibility.Visible;
+                    visibleTiles.Add(btn);
+                }
+            }
+
+            int count = visibleTiles.Count;
+            int totalRows = (count + 1) / 2;
+
+            for (int i = 0; i < count; i++)
+            {
+                var btn = visibleTiles[i];
+                int row = i / 2;
+                int col = i % 2;
+                bool isLastOdd = (i == count - 1) && (count % 2 == 1);
+
+                Grid.SetRow(btn, row);
+                Grid.SetColumn(btn, col);
+                Grid.SetColumnSpan(btn, isLastOdd ? 2 : 1);
+
+                double left = col == 0 ? 0 : 3;
+                double right = (col == 1 || isLastOdd) ? 0 : 3;
+                double top = row == 0 ? 0 : 3;
+                double bottom = (row == totalRows - 1) ? 0 : 3;
+                btn.Margin = new Thickness(left, top, right, bottom);
+            }
+        }
+
+        private UIElement CreateMicDeviceSelectorRow()
+        {
+            var card = CreateSettingsCardContainer();
+            var devices = ScreenRecorderService.GetCaptureDevices();
+
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock
+            {
+                Text = "Устройство ввода (микрофон)",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            stack.Children.Add(new TextBlock
+            {
+                Text = "Выберите микрофон, который будет записываться вместе с видео",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                Margin = new Thickness(0, 0, 0, 7)
+            });
+
+            var optionsPanel = new WrapPanel { Orientation = Orientation.Horizontal };
+            var items = new List<(string Id, string Label)> { ("", "По умолчанию") };
+            foreach (var d in devices)
+            {
+                string shortName = d.Name.Length > 26 ? d.Name.Substring(0, 26).TrimEnd() + "…" : d.Name;
+                items.Add((d.Id, shortName));
+            }
+
+            var selBg = UiBrushes.Get(38, 42, 62);
+            var unselBg = UiBrushes.Get(26, 26, 34);
+            var selBorder = UiBrushes.Get(_userAccentColor);
+            var unselBorder = UiBrushes.Get(42, 42, 54);
+            var unselFg = UiBrushes.Get(166, 166, 182);
+
+            var chipRefs = new List<(Border Border, TextBlock Label, string Id)>();
+
+            foreach (var item in items)
+            {
+                bool active = string.Equals(_settings.RecordMicDeviceId ?? "", item.Id, StringComparison.OrdinalIgnoreCase);
+                var b = new Border
+                {
+                    Height = 24,
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(0, 0, 5, 5),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Background = active ? selBg : unselBg,
+                    BorderBrush = active ? selBorder : unselBorder,
+                    ToolTip = item.Id == "" ? "Системный микрофон по умолчанию" : devices.Find(d => d.Id == item.Id).Name
+                };
+                var lbl = new TextBlock
+                {
+                    Text = item.Label,
+                    FontSize = 10,
+                    Foreground = active ? Brushes.White : unselFg,
+                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                b.Child = lbl;
+                chipRefs.Add((b, lbl, item.Id));
+
+                string capturedId = item.Id;
+                b.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _settings.RecordMicDeviceId = capturedId;
+                    _settingsService.Save();
+                    foreach (var c in chipRefs)
+                    {
+                        bool isSel = string.Equals(c.Id, capturedId, StringComparison.OrdinalIgnoreCase);
+                        c.Border.Background = isSel ? selBg : unselBg;
+                        c.Border.BorderBrush = isSel ? selBorder : unselBorder;
+                        c.Label.Foreground = isSel ? Brushes.White : unselFg;
+                        c.Label.FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal;
+                    }
+                };
+                optionsPanel.Children.Add(b);
+            }
+
+            stack.Children.Add(optionsPanel);
+            card.Child = stack;
+            return card;
+        }
+
+        private UIElement CreateBlockLayoutBuilderCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            // Live 2-Column Schematic Preview
+            var previewGrid = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            previewGrid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(_settings.SwapMainColumns ? 1.0 : 1.42, GridUnitType.Star)
+            });
+            previewGrid.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(_settings.SwapMainColumns ? 1.42 : 1.0, GridUnitType.Star)
+            });
+
+            Border MakeMiniBlock(string icon, string label, Color tint, double height) =>
+                new()
+                {
+                    Height = height,
+                    CornerRadius = new CornerRadius(7),
+                    Background = UiBrushes.Get(14, 14, 19),
+                    BorderBrush = UiBrushes.Get(38, 38, 52),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Child = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = icon,
+                                FontFamily = UiBrushes.FluentIconFont,
+                                FontSize = 11,
+                                Foreground = UiBrushes.Get(tint),
+                                Margin = new Thickness(0, 0, 6, 0),
+                                VerticalAlignment = VerticalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = label,
+                                FontSize = 10,
+                                FontWeight = FontWeights.SemiBold,
+                                Foreground = UiBrushes.Get(220, 220, 232),
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                };
+
+            var mediaColStack = new StackPanel();
+            var pMini = MakeMiniBlock("\uEC4F", "Медиаплеер", Color.FromRgb(142, 162, 255), 34);
+            var vMini = MakeMiniBlock("\uE995", "Громкость", Color.FromRgb(90, 200, 250), 28);
+            if (_settings.SwapLeftBlocks)
+            {
+                vMini.Margin = new Thickness(0, 0, 0, 4);
+                mediaColStack.Children.Add(vMini);
+                mediaColStack.Children.Add(pMini);
+            }
+            else
+            {
+                pMini.Margin = new Thickness(0, 0, 0, 4);
+                mediaColStack.Children.Add(pMini);
+                mediaColStack.Children.Add(vMini);
+            }
+
+            var toolsColStack = new StackPanel();
+            var tMini = MakeMiniBlock("\uE80A", "Плитки", Color.FromRgb(191, 90, 242), 34);
+            var vpnMini = MakeMiniBlock("\uE705", "HAPP VPN", Color.FromRgb(48, 209, 88), 28);
+            if (_settings.SwapRightBlocks)
+            {
+                vpnMini.Margin = new Thickness(0, 0, 0, 4);
+                toolsColStack.Children.Add(vpnMini);
+                toolsColStack.Children.Add(tMini);
+            }
+            else
+            {
+                tMini.Margin = new Thickness(0, 0, 0, 4);
+                toolsColStack.Children.Add(tMini);
+                toolsColStack.Children.Add(vpnMini);
+            }
+
+            if (_settings.SwapMainColumns)
+            {
+                toolsColStack.Margin = new Thickness(0, 0, 6, 0);
+                Grid.SetColumn(toolsColStack, 0);
+                Grid.SetColumn(mediaColStack, 1);
+            }
+            else
+            {
+                mediaColStack.Margin = new Thickness(0, 0, 6, 0);
+                Grid.SetColumn(mediaColStack, 0);
+                Grid.SetColumn(toolsColStack, 1);
+            }
+
+            previewGrid.Children.Add(mediaColStack);
+            previewGrid.Children.Add(toolsColStack);
+            outer.Children.Add(previewGrid);
+
+            // Control Action Pills
+            var controls = new WrapPanel { Orientation = Orientation.Horizontal };
+            void AddActionPill(string icon, string text, bool active, Action onClick)
+            {
+                var b = new Border
+                {
+                    Height = 25,
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(9, 0, 9, 0),
+                    Margin = new Thickness(0, 0, 6, 2),
+                    Background = UiBrushes.Get(active ? Color.FromRgb(38, 42, 62) : Color.FromRgb(26, 26, 34)),
+                    BorderBrush = UiBrushes.Get(active ? _userAccentColor : Color.FromRgb(44, 44, 58)),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Child = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = icon,
+                                FontFamily = UiBrushes.FluentIconFont,
+                                FontSize = 10,
+                                Foreground = UiBrushes.Get(_userAccentColor),
+                                Margin = new Thickness(0, 0, 5, 0),
+                                VerticalAlignment = VerticalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = text,
+                                FontSize = 10,
+                                FontWeight = FontWeights.SemiBold,
+                                Foreground = Brushes.White,
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                };
+                b.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    onClick();
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                };
+                controls.Children.Add(b);
+            }
+
+            AddActionPill("\uE8AB", "Колонки (Л/П)", _settings.SwapMainColumns, () => _settings.SwapMainColumns = !_settings.SwapMainColumns);
+            AddActionPill("\uE74A", "Плеер / Звук", _settings.SwapLeftBlocks, () => _settings.SwapLeftBlocks = !_settings.SwapLeftBlocks);
+            AddActionPill("\uE74A", "Плитки / VPN", _settings.SwapRightBlocks, () => _settings.SwapRightBlocks = !_settings.SwapRightBlocks);
+            AddActionPill("\uE72C", "Сбросить макет", false, () =>
+            {
+                _settings.SwapMainColumns = false;
+                _settings.SwapLeftBlocks = false;
+                _settings.SwapRightBlocks = false;
+                _settings.QuickTileOrder = new List<string>(NiobeSettingsService.DefaultQuickTileOrder);
+                _settings.HiddenQuickTiles.Clear();
+            });
+
+            outer.Children.Add(controls);
+            card.Child = outer;
+            return card;
+        }
+
+        private UIElement CreateQuickTileBuilderGrid()
+        {
+            var card = CreateSettingsCardContainer();
+            var hostGrid = new Grid();
+            hostGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            hostGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            int totalRows = (_settings.QuickTileOrder.Count + 1) / 2;
+            for (int r = 0; r < totalRows; r++)
+                hostGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var tileMeta = new Dictionary<string, (string Title, string Icon, Color Accent)>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["crop"] = ("Область", "\uE7A8", Color.FromRgb(142, 162, 255)),
+                ["fullscreen"] = ("Весь экран", "\uE7F4", Color.FromRgb(90, 200, 250)),
+                ["ocr"] = ("Текст (OCR)", "\uE8C1", Color.FromRgb(191, 90, 242)),
+                ["qr"] = ("QR-код", "\uED14", Color.FromRgb(48, 209, 88)),
+                ["record"] = ("Запись экрана", "\uE7C8", Color.FromRgb(255, 69, 58)),
+                ["command"] = ("Команда", "\uE721", Color.FromRgb(255, 100, 130))
+            };
+
+            var slotBorders = new List<(Border Card, int Index, string Id)>();
+            var normalBg = UiBrushes.Get(24, 24, 31);
+            var normalBorder = UiBrushes.Get(40, 40, 52);
+            var hiddenBg = UiBrushes.Get(15, 15, 20);
+            var dropHighlightBorder = UiBrushes.Get(_userAccentColor);
+
+            int visibleCount = _settings.QuickTileOrder.Count - _settings.HiddenQuickTiles.Count;
+
+            for (int i = 0; i < _settings.QuickTileOrder.Count; i++)
+            {
+                string id = _settings.QuickTileOrder[i];
+                if (!tileMeta.TryGetValue(id, out var meta)) continue;
+
+                bool isHidden = _settings.HiddenQuickTiles.Contains(id, StringComparer.OrdinalIgnoreCase);
+                int row = i / 2;
+                int col = i % 2;
+
+                var tileCard = new Border
+                {
+                    Height = 38,
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(8, 0, 6, 0),
+                    Margin = new Thickness(col == 0 ? 0 : 3, row == 0 ? 0 : 4, col == 1 ? 0 : 3, 0),
+                    Background = isHidden ? hiddenBg : normalBg,
+                    BorderBrush = normalBorder,
+                    BorderThickness = new Thickness(1),
+                    Opacity = isHidden ? 0.55 : 1.0,
+                    Cursor = Cursors.SizeAll,
+                    Tag = i,
+                    ToolTip = "Перетащите для смены места"
+                };
+
+                var inner = new Grid { VerticalAlignment = VerticalAlignment.Center };
+                inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var leftInfo = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                leftInfo.Children.Add(new TextBlock
+                {
+                    Text = meta.Icon,
+                    FontFamily = UiBrushes.FluentIconFont,
+                    FontSize = 12,
+                    Foreground = UiBrushes.Get(meta.Accent),
+                    Margin = new Thickness(0, 0, 6, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                leftInfo.Children.Add(new TextBlock
+                {
+                    Text = meta.Title,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = Brushes.White,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+                Grid.SetColumn(leftInfo, 0);
+                inner.Children.Add(leftInfo);
+
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                int idxCaptured = i;
+                string idCaptured = id;
+
+                Border MakeMiniBtn(string glyph, string tip, bool enabled, Action onTap)
+                {
+                    var mb = new Border
+                    {
+                        Width = 20,
+                        Height = 20,
+                        CornerRadius = new CornerRadius(5),
+                        Margin = new Thickness(2, 0, 0, 0),
+                        Background = UiBrushes.Get(32, 32, 42),
+                        Cursor = enabled ? Cursors.Hand : Cursors.Arrow,
+                        Opacity = enabled ? 1.0 : 0.35,
+                        ToolTip = tip,
+                        Child = new TextBlock
+                        {
+                            Text = glyph,
+                            FontFamily = UiBrushes.FluentIconFont,
+                            FontSize = 8.5,
+                            Foreground = UiBrushes.Get(208, 208, 224),
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            VerticalAlignment = VerticalAlignment.Center
+                        }
+                    };
+                    mb.PreviewMouseLeftButtonDown += (s, ev) =>
+                    {
+                        ev.Handled = true;
+                        if (!enabled) return;
+                        onTap();
+                    };
+                    return mb;
+                }
+
+                actions.Children.Add(MakeMiniBtn("\uE76B", "Переместить назад", idxCaptured > 0, () =>
+                {
+                    (_settings.QuickTileOrder[idxCaptured - 1], _settings.QuickTileOrder[idxCaptured]) =
+                        (_settings.QuickTileOrder[idxCaptured], _settings.QuickTileOrder[idxCaptured - 1]);
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                }));
+
+                actions.Children.Add(MakeMiniBtn("\uE76C", "Переместить вперёд", idxCaptured < _settings.QuickTileOrder.Count - 1, () =>
+                {
+                    (_settings.QuickTileOrder[idxCaptured + 1], _settings.QuickTileOrder[idxCaptured]) =
+                        (_settings.QuickTileOrder[idxCaptured], _settings.QuickTileOrder[idxCaptured + 1]);
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                }));
+
+                bool canToggleVis = isHidden || visibleCount > 1;
+                actions.Children.Add(MakeMiniBtn(isHidden ? "\uED1A" : "\uE7B3", isHidden ? "Показать плитку" : "Скрыть плитку", canToggleVis, () =>
+                {
+                    if (isHidden)
+                        _settings.HiddenQuickTiles.RemoveAll(x => string.Equals(x, idCaptured, StringComparison.OrdinalIgnoreCase));
+                    else if (visibleCount > 1)
+                        _settings.HiddenQuickTiles.Add(idCaptured);
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                }));
+
+                Grid.SetColumn(actions, 1);
+                inner.Children.Add(actions);
+
+                tileCard.Child = inner;
+                Grid.SetRow(tileCard, row);
+                Grid.SetColumn(tileCard, col);
+                hostGrid.Children.Add(tileCard);
+                slotBorders.Add((tileCard, i, id));
+            }
+
+            // Pure WPF pointer-capture drag-and-drop swapper (safe under WS_EX_NOACTIVATE)
+            int dragSourceIndex = -1;
+            int dragTargetIndex = -1;
+            Point dragOrigin = default;
+            bool isDragging = false;
+
+            int HitTestSlot(Point ptInHost)
+            {
+                foreach (var slot in slotBorders)
+                {
+                    try
+                    {
+                        Point topLeft = slot.Card.TranslatePoint(new Point(0, 0), hostGrid);
+                        Rect rect = new(topLeft, new Size(slot.Card.ActualWidth, slot.Card.ActualHeight));
+                        if (rect.Contains(ptInHost))
+                            return slot.Index;
+                    }
+                    catch { }
+                }
+                return -1;
+            }
+
+            void ResetSlotBorders()
+            {
+                foreach (var slot in slotBorders)
+                {
+                    bool hidden = _settings.HiddenQuickTiles.Contains(slot.Id, StringComparer.OrdinalIgnoreCase);
+                    slot.Card.BorderBrush = normalBorder;
+                    slot.Card.BorderThickness = new Thickness(1);
+                    slot.Card.Opacity = hidden ? 0.55 : 1.0;
+                }
+            }
+
+            hostGrid.PreviewMouseLeftButtonDown += (s, e) =>
+            {
+                Point pos = e.GetPosition(hostGrid);
+                int hit = HitTestSlot(pos);
+                if (hit >= 0)
+                {
+                    dragSourceIndex = hit;
+                    dragTargetIndex = hit;
+                    dragOrigin = pos;
+                    isDragging = false;
+                }
+            };
+
+            hostGrid.PreviewMouseMove += (s, e) =>
+            {
+                if (dragSourceIndex < 0 || e.LeftButton != MouseButtonState.Pressed) return;
+                Point pos = e.GetPosition(hostGrid);
+
+                if (!isDragging && (pos - dragOrigin).Length > 6.0)
+                {
+                    isDragging = true;
+                    Mouse.Capture(hostGrid, CaptureMode.SubTree);
+                }
+
+                if (!isDragging) return;
+
+                int hit = HitTestSlot(pos);
+                dragTargetIndex = hit;
+                foreach (var slot in slotBorders)
+                {
+                    bool isSrc = slot.Index == dragSourceIndex;
+                    bool isDst = slot.Index == dragTargetIndex && dragTargetIndex != dragSourceIndex;
+                    slot.Card.BorderBrush = (isDst || isSrc) ? dropHighlightBorder : normalBorder;
+                    slot.Card.BorderThickness = new Thickness(isDst ? 2.0 : 1.0);
+                    slot.Card.Opacity = isSrc ? 0.65 : (_settings.HiddenQuickTiles.Contains(slot.Id, StringComparer.OrdinalIgnoreCase) ? 0.55 : 1.0);
+                }
+            };
+
+            hostGrid.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                if (dragSourceIndex < 0) return;
+                int src = dragSourceIndex;
+                int dst = dragTargetIndex;
+                bool wasDrag = isDragging;
+                dragSourceIndex = -1;
+                dragTargetIndex = -1;
+                isDragging = false;
+
+                if (Mouse.Captured == hostGrid)
+                    Mouse.Capture(null);
+
+                ResetSlotBorders();
+
+                if (wasDrag && dst >= 0 && dst != src && dst < _settings.QuickTileOrder.Count && src < _settings.QuickTileOrder.Count)
+                {
+                    (_settings.QuickTileOrder[src], _settings.QuickTileOrder[dst]) =
+                        (_settings.QuickTileOrder[dst], _settings.QuickTileOrder[src]);
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(5);
+                    e.Handled = true;
+                }
+            };
+
+            card.Child = hostGrid;
+            return card;
+        }
+
+        private UIElement CreateSettingsFolderRow(string title, string initialPath, Action<string> onFolderSelected)
+        {
+            var card = CreateSettingsCardContainer();
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string currentFolder = initialPath;
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            var pathBlock = new TextBlock
+            {
+                Text = currentFolder,
+                ToolTip = currentFolder,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            textStack.Children.Add(pathBlock);
+            Grid.SetColumn(textStack, 0);
+            grid.Children.Add(textStack);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var browseBtn = new Border
+            {
+                Height = 24,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(8, 0, 8, 0),
+                Margin = new Thickness(0, 0, 5, 0),
+                Background = UiBrushes.Get(32, 32, 42),
+                BorderBrush = UiBrushes.Get(48, 48, 62),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = "Выбрать другую папку",
+                Child = new TextBlock
+                {
+                    Text = "Обзор",
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = UiBrushes.Get(142, 162, 255),
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            browseBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _isFolderDialogOpen = true;
+                bool wasTop = Topmost;
+                Topmost = false;
+                try
+                {
+                    var dlg = new OpenFolderDialog
+                    {
+                        Title = title,
+                        Multiselect = false
+                    };
+                    if (Directory.Exists(currentFolder))
+                    {
+                        dlg.InitialDirectory = currentFolder;
+                    }
+                    if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+                    {
+                        currentFolder = dlg.FolderName;
+                        pathBlock.Text = currentFolder;
+                        pathBlock.ToolTip = currentFolder;
+                        onFolderSelected(currentFolder);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Topmost = wasTop;
+                    EnsureTopmost();
+                    _isFolderDialogOpen = false;
+                }
+            };
+            btns.Children.Add(browseBtn);
+
+            var openBtn = new Border
+            {
+                Width = 26,
+                Height = 24,
+                CornerRadius = new CornerRadius(7),
+                Background = UiBrushes.Get(26, 26, 34),
+                BorderBrush = UiBrushes.Get(42, 42, 54),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = "Открыть папку в Проводнике",
+                Child = new TextBlock
+                {
+                    Text = "\uE838",
+                    FontFamily = UiBrushes.FluentIconFont,
+                    FontSize = 10.5,
+                    Foreground = UiBrushes.Get(200, 200, 214),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            openBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    Directory.CreateDirectory(currentFolder);
+                    Process.Start(new ProcessStartInfo("explorer.exe", currentFolder) { UseShellExecute = true });
+                }
+                catch { }
+            };
+            btns.Children.Add(openBtn);
+
+            Grid.SetColumn(btns, 1);
+            grid.Children.Add(btns);
+            card.Child = grid;
+            return card;
+        }
+
+        private static Border CreateActionChipButton(string text, Color fg, Color bg, Color border, string? toolTip = null)
+        {
+            return new Border
+            {
+                Height = 24,
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 0, 9, 0),
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = UiBrushes.Get(bg),
+                BorderBrush = UiBrushes.Get(border),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = toolTip,
+                Child = new TextBlock
+                {
+                    Text = text,
+                    FontSize = 10,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = UiBrushes.Get(fg),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                }
+            };
+        }
+
+        private static TextBox CreateDarkInputBox(string initialText, double height = 28)
+        {
+            return new TextBox
+            {
+                Text = initialText,
+                Height = height,
+                Background = UiBrushes.Get(14, 14, 20),
+                Foreground = Brushes.White,
+                CaretBrush = Brushes.White,
+                BorderBrush = UiBrushes.Get(44, 44, 58),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(8, 4, 8, 4),
+                FontSize = 11,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+        }
+
+        private UIElement CreateFfmpegStatusRow()
+        {
+            var card = CreateSettingsCardContainer();
+            string? ffmpegPath = ScreenRecorderService.FindFfmpegPath();
+            bool installed = !string.IsNullOrEmpty(ffmpegPath);
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            titleRow.Children.Add(new Border
+            {
+                Width = 7,
+                Height = 7,
+                CornerRadius = new CornerRadius(3.5),
+                Background = UiBrushes.Get(installed ? Color.FromRgb(48, 209, 88) : Color.FromRgb(255, 159, 10)),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var statusLabel = new TextBlock
+            {
+                Text = installed ? "FFmpeg готов" : "FFmpeg не установлен",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            titleRow.Children.Add(statusLabel);
+
+            if (installed)
+            {
+                string enc = ScreenRecorderService.GetDetectedEncoderLabel();
+                if (!string.IsNullOrEmpty(enc))
+                {
+                    titleRow.Children.Add(new Border
+                    {
+                        Background = UiBrushes.Get(22, 42, 30),
+                        BorderBrush = UiBrushes.Get(38, 80, 52),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(5),
+                        Padding = new Thickness(5, 1, 5, 1),
+                        Margin = new Thickness(7, 0, 0, 0),
+                        Child = new TextBlock
+                        {
+                            Text = enc,
+                            FontSize = 9,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = UiBrushes.Get(48, 209, 88)
+                        }
+                    });
+                }
+            }
+
+            left.Children.Add(titleRow);
+            var subText = new TextBlock
+            {
+                Text = installed ? ffmpegPath! : "Нужен для записи экрана и звука в MP4",
+                ToolTip = installed ? ffmpegPath : null,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 2, 0, 0)
+            };
+            left.Children.Add(subText);
+            Grid.SetColumn(left, 0);
+            grid.Children.Add(left);
+
+            if (!installed)
+            {
+                bool installing = false;
+                var installBtn = CreateActionChipButton(
+                    "Установить FFmpeg",
+                    Color.FromRgb(48, 209, 88),
+                    Color.FromRgb(18, 42, 26),
+                    Color.FromRgb(38, 90, 56),
+                    "Автоматически установить Gyan.FFmpeg.Essentials");
+                installBtn.Margin = new Thickness(0);
+
+                installBtn.MouseLeftButtonDown += async (s, e) =>
+                {
+                    e.Handled = true;
+                    if (installing) return;
+                    installing = true;
+                    installBtn.Opacity = 0.55;
+                    if (installBtn.Child is TextBlock tb) tb.Text = "Установка...";
+
+                    var progress = new Progress<string>(msg =>
+                    {
+                        subText.Text = msg;
+                    });
+                    var (ok, message) = await ScreenRecorderService.InstallFfmpegAsync(progress);
+                    installing = false;
+
+                    if (ok)
+                    {
+                        if (_activeSettingsCategory == 4)
+                            RenderSettingsCategory(4);
+                    }
+                    else
+                    {
+                        subText.Text = message;
+                        subText.Foreground = UiBrushes.Get(255, 120, 110);
+                        installBtn.Opacity = 1.0;
+                        if (installBtn.Child is TextBlock tb2) tb2.Text = "Повторить";
+                    }
+                };
+                Grid.SetColumn(installBtn, 1);
+                grid.Children.Add(installBtn);
+            }
+
+            card.Child = grid;
+            return card;
+        }
+
+        private UIElement CreateHappClientStatusCard()
+        {
+            var card = CreateSettingsCardContainer();
+            string? resolved = HappVpnService.Instance.ResolvedHappPath;
+            bool installed = !string.IsNullOrEmpty(resolved);
+
+            var outer = new StackPanel();
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal };
+            titleRow.Children.Add(new Border
+            {
+                Width = 7,
+                Height = 7,
+                CornerRadius = new CornerRadius(3.5),
+                Background = UiBrushes.Get(installed ? Color.FromRgb(48, 209, 88) : Color.FromRgb(255, 159, 10)),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            titleRow.Children.Add(new TextBlock
+            {
+                Text = installed ? "Happ.exe найден" : "Happ.exe не найден",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            info.Children.Add(titleRow);
+            info.Children.Add(new TextBlock
+            {
+                Text = installed ? resolved! : "Установите клиент или укажите путь к Happ.exe вручную",
+                ToolTip = resolved,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+            Grid.SetColumn(info, 0);
+            topGrid.Children.Add(info);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var browseBtn = CreateActionChipButton(
+                "Выбрать Happ.exe",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(30, 34, 52),
+                Color.FromRgb(54, 62, 92));
+            browseBtn.Margin = new Thickness(0);
+            browseBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _isFolderDialogOpen = true;
+                bool wasTop = Topmost;
+                Topmost = false;
+                try
+                {
+                    var dlg = new OpenFileDialog
+                    {
+                        Title = "Выберите Happ.exe",
+                        Filter = "Happ (Happ.exe)|Happ.exe|Программы (*.exe)|*.exe"
+                    };
+                    if (!string.IsNullOrEmpty(resolved) && Directory.Exists(Path.GetDirectoryName(resolved)))
+                        dlg.InitialDirectory = Path.GetDirectoryName(resolved);
+
+                    if (dlg.ShowDialog() == true && File.Exists(dlg.FileName))
+                    {
+                        _settings.HappExePath = dlg.FileName;
+                        _settingsService.Save();
+                        HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                        RenderSettingsCategory(6);
+                    }
+                }
+                catch { }
+                finally
+                {
+                    Topmost = wasTop;
+                    EnsureTopmost();
+                    _isFolderDialogOpen = false;
+                }
+            };
+            btns.Children.Add(browseBtn);
+
+            var autoBtn = CreateActionChipButton(
+                "Автопоиск",
+                Color.FromRgb(200, 200, 214),
+                Color.FromRgb(26, 26, 34),
+                Color.FromRgb(42, 42, 54),
+                "Сбросить путь вручную и найти HAPP через реестр Windows");
+            autoBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _settings.HappExePath = "";
+                _settingsService.Save();
+                HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                RenderSettingsCategory(6);
+            };
+            btns.Children.Add(autoBtn);
+
+            var launchOrDownloadBtn = installed
+                ? CreateActionChipButton("Открыть HAPP", Color.FromRgb(48, 209, 88), Color.FromRgb(18, 42, 26), Color.FromRgb(38, 90, 56))
+                : CreateActionChipButton("Скачать HAPP", Color.FromRgb(48, 209, 88), Color.FromRgb(18, 42, 26), Color.FromRgb(38, 90, 56));
+            launchOrDownloadBtn.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                if (installed)
+                {
+                    await HappVpnService.Instance.OpenHappWindowAsync();
+                }
+                else
+                {
+                    try { Process.Start(new ProcessStartInfo(HappVpnService.OfficialDownloadUrl) { UseShellExecute = true }); }
+                    catch { }
+                }
+            };
+            btns.Children.Add(launchOrDownloadBtn);
+
+            Grid.SetColumn(btns, 1);
+            topGrid.Children.Add(btns);
+            outer.Children.Add(topGrid);
+
+            card.Child = outer;
+            return card;
+        }
+
+        private UIElement CreateHappSubscriptionCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            outer.Children.Add(new TextBlock
+            {
+                Text = "Вставьте ссылку подписки (http/https), чтобы автоматически заполнить список серверов",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                Margin = new Thickness(0, 0, 0, 6)
+            });
+
+            var urlBox = CreateDarkInputBox(_settings.HappSubscriptionUrl);
+            urlBox.Margin = new Thickness(0, 0, 0, 7);
+            outer.Children.Add(urlBox);
+
+            var footerGrid = new Grid();
+            footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var statusText = new TextBlock
+            {
+                Text = _settings.HappServers.Count > 0 ? $"Серверов сохранено: {_settings.HappServers.Count}" : "Подписка ещё не импортирована",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(136, 136, 152),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            Grid.SetColumn(statusText, 0);
+            footerGrid.Children.Add(statusText);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var pasteBtn = CreateActionChipButton(
+                "Вставить",
+                Color.FromRgb(200, 200, 214),
+                Color.FromRgb(26, 26, 34),
+                Color.FromRgb(42, 42, 54));
+            pasteBtn.Margin = new Thickness(0);
+            pasteBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    if (Clipboard.ContainsText())
+                        urlBox.Text = Clipboard.GetText().Trim();
+                }
+                catch { }
+            };
+            btns.Children.Add(pasteBtn);
+
+            bool importing = false;
+            var importBtn = CreateActionChipButton(
+                "Импортировать",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(30, 34, 52),
+                Color.FromRgb(54, 62, 92));
+            importBtn.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                if (importing) return;
+                importing = true;
+                importBtn.Opacity = 0.55;
+                statusText.Text = "Загрузка подписки...";
+                statusText.Foreground = UiBrushes.Get(142, 162, 255);
+
+                string url = urlBox.Text.Trim();
+                var (servers, err) = await HappVpnService.ImportSubscriptionAsync(url);
+                importing = false;
+                importBtn.Opacity = 1.0;
+
+                if (!string.IsNullOrEmpty(err))
+                {
+                    statusText.Text = err;
+                    statusText.ToolTip = err;
+                    statusText.Foreground = UiBrushes.Get(255, 110, 100);
+                    return;
+                }
+
+                _settings.HappSubscriptionUrl = url;
+                _settings.HappServers = servers;
+                _settingsService.Save();
+                HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                RenderSettingsCategory(6);
+            };
+            btns.Children.Add(importBtn);
+
+            var sendToHappBtn = CreateActionChipButton(
+                "В HAPP",
+                Color.FromRgb(48, 209, 88),
+                Color.FromRgb(18, 42, 26),
+                Color.FromRgb(38, 90, 56),
+                "Добавить эту подписку в приложение HAPP (happ://add/...)");
+            sendToHappBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                string url = urlBox.Text.Trim();
+                if (string.IsNullOrEmpty(url))
+                {
+                    statusText.Text = "Сначала вставьте ссылку подписки";
+                    statusText.ToolTip = statusText.Text;
+                    statusText.Foreground = UiBrushes.Get(255, 159, 10);
+                    return;
+                }
+                _settings.HappSubscriptionUrl = url;
+                _settingsService.Save();
+                if (HappVpnService.OpenSubscriptionInHapp(url))
+                {
+                    statusText.Text = "Подписка отправлена в HAPP";
+                    statusText.ToolTip = statusText.Text;
+                    statusText.Foreground = UiBrushes.Get(48, 209, 88);
+                }
+                else
+                {
+                    statusText.Text = "Не удалось открыть happ:// протокол";
+                    statusText.ToolTip = statusText.Text;
+                    statusText.Foreground = UiBrushes.Get(255, 110, 100);
+                }
+            };
+            btns.Children.Add(sendToHappBtn);
+
+            Grid.SetColumn(btns, 1);
+            footerGrid.Children.Add(btns);
+            outer.Children.Add(footerGrid);
+
+            card.Child = outer;
+            return card;
+        }
+
+        private UIElement CreateHappServersEditorCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            void ApplyServersChange()
+            {
+                _settingsService.Save();
+                HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                RenderSettingsCategory(6);
+            }
+
+            if (_settings.HappServers.Count == 0)
+            {
+                outer.Children.Add(new TextBlock
+                {
+                    Text = "Список серверов пуст. Импортируйте подписку выше или добавьте серверы в том же порядке, как в HAPP.",
+                    FontSize = 9.5,
+                    Foreground = UiBrushes.Get(126, 126, 142),
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 0, 0, 8)
+                });
+            }
+            else
+            {
+                for (int i = 0; i < _settings.HappServers.Count; i++)
+                {
+                    var srv = _settings.HappServers[i];
+                    int idx = i;
+                    var rowBorder = new Border
+                    {
+                        Background = UiBrushes.Get(15, 15, 21),
+                        BorderBrush = UiBrushes.Get(34, 34, 46),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(7),
+                        Padding = new Thickness(8, 5, 6, 5),
+                        Margin = new Thickness(0, 0, 0, 4)
+                    };
+
+                    var rowGrid = new Grid();
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var numText = new TextBlock
+                    {
+                        Text = $"#{idx + 1}",
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = UiBrushes.Get(110, 110, 128),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(numText, 0);
+                    rowGrid.Children.Add(numText);
+
+                    var flagText = new TextBlock
+                    {
+                        Text = HappVpnService.DetectCountryCode(srv.Name, srv.Flag),
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.Bold,
+                        Foreground = UiBrushes.Get(158, 164, 188),
+                        VerticalAlignment = VerticalAlignment.Center
+                    };
+                    Grid.SetColumn(flagText, 1);
+                    rowGrid.Children.Add(flagText);
+
+                    var nameStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+                    nameStack.Children.Add(new TextBlock
+                    {
+                        Text = srv.Name,
+                        FontSize = 10.5,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = Brushes.White,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    if (!string.IsNullOrWhiteSpace(srv.Host))
+                    {
+                        nameStack.Children.Add(new TextBlock
+                        {
+                            Text = $"{srv.Host}:{srv.Port}",
+                            FontSize = 9,
+                            Foreground = UiBrushes.Get(116, 116, 134),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        });
+                    }
+                    Grid.SetColumn(nameStack, 2);
+                    rowGrid.Children.Add(nameStack);
+
+                    var ctrlBtns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+                    var upBtn = CreateActionChipButton("▲", Color.FromRgb(186, 186, 204), Color.FromRgb(26, 26, 34), Color.FromRgb(42, 42, 54), "Выше");
+                    upBtn.Padding = new Thickness(6, 0, 6, 0);
+                    upBtn.Margin = new Thickness(0);
+                    if (idx == 0) upBtn.Opacity = 0.35;
+                    upBtn.MouseLeftButtonDown += (s, e) =>
+                    {
+                        e.Handled = true;
+                        if (idx <= 0) return;
+                        (_settings.HappServers[idx - 1], _settings.HappServers[idx]) = (_settings.HappServers[idx], _settings.HappServers[idx - 1]);
+                        ApplyServersChange();
+                    };
+                    ctrlBtns.Children.Add(upBtn);
+
+                    var downBtn = CreateActionChipButton("▼", Color.FromRgb(186, 186, 204), Color.FromRgb(26, 26, 34), Color.FromRgb(42, 42, 54), "Ниже");
+                    downBtn.Padding = new Thickness(6, 0, 6, 0);
+                    if (idx == _settings.HappServers.Count - 1) downBtn.Opacity = 0.35;
+                    downBtn.MouseLeftButtonDown += (s, e) =>
+                    {
+                        e.Handled = true;
+                        if (idx >= _settings.HappServers.Count - 1) return;
+                        (_settings.HappServers[idx + 1], _settings.HappServers[idx]) = (_settings.HappServers[idx], _settings.HappServers[idx + 1]);
+                        ApplyServersChange();
+                    };
+                    ctrlBtns.Children.Add(downBtn);
+
+                    var delBtn = CreateActionChipButton("✕", Color.FromRgb(255, 110, 100), Color.FromRgb(40, 20, 24), Color.FromRgb(74, 34, 40), "Удалить");
+                    delBtn.Padding = new Thickness(7, 0, 7, 0);
+                    delBtn.MouseLeftButtonDown += (s, e) =>
+                    {
+                        e.Handled = true;
+                        _settings.HappServers.RemoveAt(idx);
+                        ApplyServersChange();
+                    };
+                    ctrlBtns.Children.Add(delBtn);
+
+                    Grid.SetColumn(ctrlBtns, 3);
+                    rowGrid.Children.Add(ctrlBtns);
+                    rowBorder.Child = rowGrid;
+                    outer.Children.Add(rowBorder);
+                }
+            }
+
+            // Inline manual add row
+            var addLabel = new TextBlock
+            {
+                Text = "Добавить вручную (имя, хост для пинга, порт):",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                Margin = new Thickness(0, 6, 0, 5)
+            };
+            outer.Children.Add(addLabel);
+
+            var addGrid = new Grid();
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.1, GridUnitType.Star) });
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.2, GridUnitType.Star) });
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+            addGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var nameBox = CreateDarkInputBox("", 26);
+            nameBox.ToolTip = "Название страны или сервера";
+            nameBox.Margin = new Thickness(0, 0, 5, 0);
+            Grid.SetColumn(nameBox, 0);
+            addGrid.Children.Add(nameBox);
+
+            var hostBox = CreateDarkInputBox("", 26);
+            hostBox.ToolTip = "Хост / IP для пинга (необязательно)";
+            hostBox.Margin = new Thickness(0, 0, 5, 0);
+            Grid.SetColumn(hostBox, 1);
+            addGrid.Children.Add(hostBox);
+
+            var portBox = CreateDarkInputBox("443", 26);
+            portBox.ToolTip = "Порт (по умолчанию 443)";
+            portBox.Margin = new Thickness(0, 0, 5, 0);
+            Grid.SetColumn(portBox, 2);
+            addGrid.Children.Add(portBox);
+
+            var addBtn = CreateActionChipButton(
+                "+ Добавить",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(30, 34, 52),
+                Color.FromRgb(54, 62, 92));
+            addBtn.Height = 26;
+            addBtn.Margin = new Thickness(0);
+            addBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                string rawName = nameBox.Text.Trim();
+                string rawHost = hostBox.Text.Trim();
+                if (string.IsNullOrEmpty(rawName) && string.IsNullOrEmpty(rawHost)) return;
+                if (string.IsNullOrEmpty(rawName)) rawName = rawHost;
+
+                int port = int.TryParse(portBox.Text.Trim(), out int p) && p >= 1 && p <= 65535 ? p : 443;
+                _settings.HappServers.Add(new HappServerConfig
+                {
+                    Name = HappVpnService.CleanServerDisplayName(rawName),
+                    Flag = HappVpnService.DetectCountryCode(rawName, null),
+                    Host = rawHost,
+                    Port = port
+                });
+                ApplyServersChange();
+            };
+            Grid.SetColumn(addBtn, 3);
+            addGrid.Children.Add(addBtn);
+
+            outer.Children.Add(addGrid);
+            card.Child = outer;
+            return card;
+        }
+
+        private static UIElement CreateSettingsSectionHeader(string title)
+        {
+            return new TextBlock
+            {
+                Text = title,
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(120, 120, 140),
+                Margin = new Thickness(2, 6, 0, 6)
+            };
+        }
+
+        private static Border CreateSettingsCardContainer()
+        {
+            return new Border
+            {
+                Background = UiBrushes.Get(19, 19, 25),
+                BorderBrush = UiBrushes.Get(32, 32, 42),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+        }
+
+        private UIElement CreateThemePresetGrid()
+        {
+            var card = CreateSettingsCardContainer();
+            var grid = new Grid();
+            for (int i = 0; i < NiobeSettingsService.ThemePresets.Length; i++)
+            {
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+
+            var accentBrush = UiBrushes.Get(_userAccentColor);
+            var idleTileBorder = UiBrushes.Get(44, 44, 58);
+            var idleDot = UiBrushes.Get(90, 90, 110);
+            var idleLabel = UiBrushes.Get(186, 186, 200);
+
+            for (int i = 0; i < NiobeSettingsService.ThemePresets.Length; i++)
+            {
+                var preset = NiobeSettingsService.ThemePresets[i];
+                bool selected = string.Equals(_settings.ThemePreset, preset.Key, StringComparison.OrdinalIgnoreCase);
+
+                var tile = new Border
+                {
+                    Background = UiBrushes.Get(preset.Swatch),
+                    BorderBrush = selected ? accentBrush : idleTileBorder,
+                    BorderThickness = new Thickness(selected ? 1.8 : 1.0),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(6, 8, 6, 8),
+                    Margin = i < NiobeSettingsService.ThemePresets.Length - 1 ? new Thickness(0, 0, 6, 0) : new Thickness(0),
+                    Cursor = Cursors.Hand
+                };
+
+                var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+                sp.Children.Add(new Border
+                {
+                    Width = 18,
+                    Height = 6,
+                    CornerRadius = new CornerRadius(3),
+                    Background = selected ? accentBrush : idleDot,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    Margin = new Thickness(0, 0, 0, 6)
+                });
+                sp.Children.Add(new TextBlock
+                {
+                    Text = preset.Label,
+                    FontSize = 10,
+                    FontWeight = selected ? FontWeights.Bold : FontWeights.Medium,
+                    Foreground = selected ? Brushes.White : idleLabel,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                });
+                tile.Child = sp;
+
+                string capturedKey = preset.Key;
+                tile.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _settings.ThemePreset = capturedKey;
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(_activeSettingsCategory);
+                };
+
+                Grid.SetColumn(tile, i);
+                grid.Children.Add(tile);
+            }
+
+            card.Child = grid;
+            return card;
+        }
+
+        private UIElement CreateAccentSwatchGrid()
+        {
+            var card = CreateSettingsCardContainer();
+            var row = new Grid();
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var labelStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            labelStack.Children.Add(new TextBlock
+            {
+                Text = "Цвет акцентов",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            labelStack.Children.Add(new TextBlock
+            {
+                Text = "Статус-тег, пин-иконка, активные элементы",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142)
+            });
+            Grid.SetColumn(labelStack, 0);
+            row.Children.Add(labelStack);
+
+            var swatches = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var selectedBg = UiBrushes.Get(42, 42, 56);
+
+            foreach (string hex in NiobeSettingsService.AccentPaletteHexes)
+            {
+                Color c = NiobeSettingsService.ParseHexColor(hex, Colors.White);
+                bool selected = string.Equals(_settings.AccentHex, hex, StringComparison.OrdinalIgnoreCase);
+
+                var outer = new Border
+                {
+                    Width = 22,
+                    Height = 22,
+                    CornerRadius = new CornerRadius(11),
+                    Background = selected ? selectedBg : Brushes.Transparent,
+                    BorderBrush = selected ? UiBrushes.Get(c) : Brushes.Transparent,
+                    BorderThickness = new Thickness(1.5),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Cursor = Cursors.Hand,
+                    Child = new Border
+                    {
+                        Width = 14,
+                        Height = 14,
+                        CornerRadius = new CornerRadius(7),
+                        Background = UiBrushes.Get(c),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+
+                string capturedHex = hex;
+                outer.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _settings.AccentHex = capturedHex;
+                    _settingsService.Save();
+                    ApplySettingsToUI();
+                    RenderSettingsCategory(_activeSettingsCategory);
+                };
+                swatches.Children.Add(outer);
+            }
+            Grid.SetColumn(swatches, 1);
+            row.Children.Add(swatches);
+
+            card.Child = row;
+            return card;
+        }
+
+        private UIElement CreateSettingsToggleRow(string title, string subtitle, bool initialValue, Action<bool> onChanged)
+        {
+            var card = CreateSettingsCardContainer();
+            card.Cursor = Cursors.Hand;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142)
+            });
+            Grid.SetColumn(textStack, 0);
+            grid.Children.Add(textStack);
+
+            bool state = initialValue;
+            var track = new Border
+            {
+                Width = 38,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            var knob = new Border
+            {
+                Width = 16,
+                Height = 16,
+                CornerRadius = new CornerRadius(8),
+                Background = Brushes.White,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            track.Child = knob;
+
+            var onBg = UiBrushes.Get(48, 209, 88);
+            var onBorder = UiBrushes.Get(64, 224, 104);
+            var offBg = UiBrushes.Get(34, 34, 44);
+            var offBorder = UiBrushes.Get(54, 54, 68);
+
+            void RefreshToggleVisual()
+            {
+                track.Background = state ? onBg : offBg;
+                track.BorderBrush = state ? onBorder : offBorder;
+                knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+                knob.Margin = state ? new Thickness(0, 0, 2, 0) : new Thickness(2, 0, 0, 0);
+            }
+            RefreshToggleVisual();
+
+            Grid.SetColumn(track, 1);
+            grid.Children.Add(track);
+
+            card.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                state = !state;
+                RefreshToggleVisual();
+                onChanged(state);
+            };
+
+            card.Child = grid;
+            return card;
+        }
+
+        private UIElement CreateSettingsSliderRow(
+            string title,
+            string subtitle,
+            double min,
+            double max,
+            double current,
+            Func<double, string> formatter,
+            Action<double> onChanged)
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            var topGrid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var titleStack = new StackPanel();
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            titleStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142)
+            });
+            Grid.SetColumn(titleStack, 0);
+            topGrid.Children.Add(titleStack);
+
+            var valueBadge = new TextBlock
+            {
+                Text = formatter(current),
+                FontSize = 11,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(_userAccentColor),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(valueBadge, 1);
+            topGrid.Children.Add(valueBadge);
+            outer.Children.Add(topGrid);
+
+            var slider = new Slider
+            {
+                Style = (Style)FindResource("ModernVolumeSliderStyle"),
+                Minimum = min,
+                Maximum = max,
+                Value = Math.Clamp(current, min, max),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            slider.ValueChanged += (s, e) =>
+            {
+                valueBadge.Text = formatter(e.NewValue);
+                onChanged(e.NewValue);
+            };
+            outer.Children.Add(slider);
+
+            card.Child = outer;
+            return card;
+        }
+
+        private UIElement CreateSettingsChipSelectorRow<T>(
+            string title,
+            string subtitle,
+            (string Label, T Value)[] options,
+            T currentValue,
+            Action<T> onSelected)
+        {
+            var card = CreateSettingsCardContainer();
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            textStack.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            textStack.Children.Add(new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142)
+            });
+            Grid.SetColumn(textStack, 0);
+            grid.Children.Add(textStack);
+
+            var chipsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var chipBorders = new List<(Border Border, TextBlock Label, T Value)>();
+
+            var selBg = UiBrushes.Get(38, 42, 62);
+            var unselBg = UiBrushes.Get(26, 26, 34);
+            var selBorder = UiBrushes.Get(_userAccentColor);
+            var unselBorder = UiBrushes.Get(42, 42, 54);
+            var unselFg = UiBrushes.Get(166, 166, 182);
+
+            foreach (var opt in options)
+            {
+                bool active = EqualityComparer<T>.Default.Equals(opt.Value, currentValue);
+                var b = new Border
+                {
+                    Height = 24,
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Background = active ? selBg : unselBg,
+                    BorderBrush = active ? selBorder : unselBorder
+                };
+                var lbl = new TextBlock
+                {
+                    Text = opt.Label,
+                    FontSize = 10,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = active ? Brushes.White : unselFg,
+                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal
+                };
+                b.Child = lbl;
+                chipBorders.Add((b, lbl, opt.Value));
+
+                T capturedVal = opt.Value;
+                b.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    foreach (var item in chipBorders)
+                    {
+                        bool isSel = EqualityComparer<T>.Default.Equals(item.Value, capturedVal);
+                        item.Border.Background = isSel ? selBg : unselBg;
+                        item.Border.BorderBrush = isSel ? selBorder : unselBorder;
+                        item.Label.Foreground = isSel ? Brushes.White : unselFg;
+                        item.Label.FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal;
+                    }
+                    onSelected(capturedVal);
+                };
+
+                chipsPanel.Children.Add(b);
+            }
+
+            Grid.SetColumn(chipsPanel, 1);
+            grid.Children.Add(chipsPanel);
+            card.Child = grid;
+            return card;
+        }
+
+        #endregion
+    }
+}

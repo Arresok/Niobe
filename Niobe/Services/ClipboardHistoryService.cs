@@ -1,0 +1,545 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
+using Niobe.Native;
+using Windows.ApplicationModel.DataTransfer;
+using WinRtClipboard = Windows.ApplicationModel.DataTransfer.Clipboard;
+using WpfClipboard = System.Windows.Clipboard;
+
+namespace Niobe.Services
+{
+    public sealed class ClipboardEntry
+    {
+        public string Id { get; set; } = Guid.NewGuid().ToString("N");
+        public bool IsImage { get; set; }
+        public string Text { get; set; } = "";
+        public byte[]? ImageBytes { get; set; }
+        public int ImageWidth { get; set; }
+        public int ImageHeight { get; set; }
+        public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.Now;
+        public ClipboardHistoryItem? WinRtItem { get; set; }
+    }
+
+    internal sealed class PersistedClipboardItem
+    {
+        public string Id { get; set; } = "";
+        public string Text { get; set; } = "";
+        public DateTimeOffset Timestamp { get; set; }
+    }
+
+    public sealed class ClipboardHistoryService : IDisposable
+    {
+        private int _maxEntries = 30;
+        private readonly object _sync = new();
+        private readonly List<ClipboardEntry> _entries = new();
+        private readonly string _storagePath;
+        private DateTime _suppressUntilUtc = DateTime.MinValue;
+        private bool _isSubscribed;
+        private bool _disposed;
+
+        public event EventHandler? HistoryUpdated;
+
+        public ClipboardHistoryService()
+        {
+            string appDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Niobe");
+            Directory.CreateDirectory(appDir);
+            _storagePath = Path.Combine(appDir, "clipboard_history.json");
+        }
+
+        public List<ClipboardEntry> GetEntriesSnapshot()
+        {
+            lock (_sync)
+            {
+                return _entries.ToList();
+            }
+        }
+
+        public void SetMaxEntries(int limit)
+        {
+            int clamped = Math.Clamp(limit, 5, 100);
+            bool trimmed = false;
+            lock (_sync)
+            {
+                _maxEntries = clamped;
+                if (_entries.Count > _maxEntries)
+                {
+                    _entries.RemoveRange(_maxEntries, _entries.Count - _maxEntries);
+                    SavePersistedHistoryLocked();
+                    trimmed = true;
+                }
+            }
+            if (trimmed)
+            {
+                HistoryUpdated?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        public async Task InitializeAsync()
+        {
+            LoadPersistedHistory();
+            CaptureCurrentClipboard();
+
+            try
+            {
+                if (!_isSubscribed)
+                {
+                    WinRtClipboard.HistoryChanged += WinRtClipboard_HistoryChanged;
+                    _isSubscribed = true;
+                }
+            }
+            catch { }
+
+            await RefreshAsync();
+        }
+
+        private void WinRtClipboard_HistoryChanged(object? sender, ClipboardHistoryChangedEventArgs e)
+        {
+            if (_disposed) return;
+            _ = RefreshAsync();
+        }
+
+        public async Task RefreshAsync()
+        {
+            if (_disposed) return;
+
+            try
+            {
+                if (!WinRtClipboard.IsHistoryEnabled())
+                {
+                    HistoryUpdated?.Invoke(this, EventArgs.Empty);
+                    return;
+                }
+
+                var result = await WinRtClipboard.GetHistoryItemsAsync();
+                if (result.Status == ClipboardHistoryItemsResultStatus.Success && result.Items != null)
+                {
+                    var extracted = new List<ClipboardEntry>();
+                    int limit = Math.Min(result.Items.Count, 25);
+
+                    for (int i = 0; i < limit; i++)
+                    {
+                        var item = result.Items[i];
+                        try
+                        {
+                            var content = item.Content;
+                            if (content.Contains(StandardDataFormats.Text))
+                            {
+                                string text = await content.GetTextAsync();
+                                if (!string.IsNullOrWhiteSpace(text))
+                                {
+                                    extracted.Add(new ClipboardEntry
+                                    {
+                                        Id = item.Id,
+                                        IsImage = false,
+                                        Text = text,
+                                        Timestamp = item.Timestamp,
+                                        WinRtItem = item
+                                    });
+                                }
+                            }
+                            else if (content.Contains(StandardDataFormats.Bitmap))
+                            {
+                                var streamRef = await content.GetBitmapAsync();
+                                if (streamRef != null)
+                                {
+                                    byte[]? bytes = await ReadStreamBytesAsync(streamRef);
+                                    if (bytes != null && bytes.Length > 0)
+                                    {
+                                        (int w, int h) = GetImageDimensions(bytes);
+                                        extracted.Add(new ClipboardEntry
+                                        {
+                                            Id = item.Id,
+                                            IsImage = true,
+                                            ImageBytes = bytes,
+                                            ImageWidth = w,
+                                            ImageHeight = h,
+                                            Timestamp = item.Timestamp,
+                                            WinRtItem = item
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                        catch { }
+                    }
+
+                    if (extracted.Count > 0)
+                    {
+                        lock (_sync)
+                        {
+                            // Merge in reverse so the first extracted item stays at the top
+                            for (int i = extracted.Count - 1; i >= 0; i--)
+                            {
+                                UpsertEntryLocked(extracted[i], moveToTop: true);
+                            }
+                            SavePersistedHistoryLocked();
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            HistoryUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void OnClipboardUpdateMessage()
+        {
+            if (_disposed) return;
+            if (DateTime.UtcNow < _suppressUntilUtc) return;
+
+            if (CaptureCurrentClipboard())
+            {
+                HistoryUpdated?.Invoke(this, EventArgs.Empty);
+            }
+        }
+
+        private bool CaptureCurrentClipboard()
+        {
+            try
+            {
+                if (WpfClipboard.ContainsText())
+                {
+                    string text = WpfClipboard.GetText();
+                    if (!string.IsNullOrWhiteSpace(text))
+                    {
+                        lock (_sync)
+                        {
+                            var entry = new ClipboardEntry
+                            {
+                                IsImage = false,
+                                Text = text,
+                                Timestamp = DateTimeOffset.Now
+                            };
+                            UpsertEntryLocked(entry, moveToTop: true);
+                            SavePersistedHistoryLocked();
+                        }
+                        return true;
+                    }
+                }
+                else if (WpfClipboard.ContainsImage())
+                {
+                    var img = WpfClipboard.GetImage();
+                    if (img != null)
+                    {
+                        byte[]? bytes = EncodeBitmapToPng(img);
+                        if (bytes != null && bytes.Length > 0)
+                        {
+                            lock (_sync)
+                            {
+                                var entry = new ClipboardEntry
+                                {
+                                    IsImage = true,
+                                    ImageBytes = bytes,
+                                    ImageWidth = img.PixelWidth,
+                                    ImageHeight = img.PixelHeight,
+                                    Timestamp = DateTimeOffset.Now
+                                };
+                                UpsertEntryLocked(entry, moveToTop: true);
+                            }
+                            return true;
+                        }
+                    }
+                }
+            }
+            catch { }
+
+            return false;
+        }
+
+        public async Task PasteEntryAsync(ClipboardEntry entry)
+        {
+            if (_disposed || entry == null) return;
+
+            _suppressUntilUtc = DateTime.UtcNow.AddMilliseconds(450);
+            bool contentSet = false;
+
+            if (entry.WinRtItem != null)
+            {
+                try
+                {
+                    var status = WinRtClipboard.SetHistoryItemAsContent(entry.WinRtItem);
+                    contentSet = status == SetHistoryItemAsContentStatus.Success;
+                }
+                catch { }
+            }
+
+            if (!contentSet)
+            {
+                try
+                {
+                    if (entry.IsImage && entry.ImageBytes != null && entry.ImageBytes.Length > 0)
+                    {
+                        var bmp = DecodeBitmapFromBytes(entry.ImageBytes);
+                        if (bmp != null)
+                        {
+                            WpfClipboard.SetImage(bmp);
+                            contentSet = true;
+                        }
+                    }
+                    else if (!string.IsNullOrEmpty(entry.Text))
+                    {
+                        WpfClipboard.SetText(entry.Text, System.Windows.TextDataFormat.UnicodeText);
+                        contentSet = true;
+                    }
+                }
+                catch { }
+            }
+
+            if (!contentSet) return;
+
+            await Task.Delay(45);
+            Win32.SimulateCtrlV();
+
+            lock (_sync)
+            {
+                entry.Timestamp = DateTimeOffset.Now;
+                UpsertEntryLocked(entry, moveToTop: true);
+                SavePersistedHistoryLocked();
+            }
+
+            HistoryUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void DeleteEntry(ClipboardEntry entry)
+        {
+            if (_disposed || entry == null) return;
+
+            if (entry.WinRtItem != null)
+            {
+                try
+                {
+                    WinRtClipboard.DeleteItemFromHistory(entry.WinRtItem);
+                }
+                catch { }
+            }
+
+            lock (_sync)
+            {
+                _entries.RemoveAll(e => ReferenceEquals(e, entry) || (!string.IsNullOrEmpty(entry.Id) && e.Id == entry.Id));
+                SavePersistedHistoryLocked();
+            }
+
+            HistoryUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void ClearAll()
+        {
+            if (_disposed) return;
+
+            try
+            {
+                WinRtClipboard.ClearHistory();
+            }
+            catch { }
+
+            lock (_sync)
+            {
+                _entries.Clear();
+                SavePersistedHistoryLocked();
+            }
+
+            HistoryUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        private void UpsertEntryLocked(ClipboardEntry incoming, bool moveToTop)
+        {
+            int existingIndex = -1;
+            for (int i = 0; i < _entries.Count; i++)
+            {
+                var existing = _entries[i];
+                if (!string.IsNullOrEmpty(incoming.Id) && existing.Id == incoming.Id)
+                {
+                    existingIndex = i;
+                    break;
+                }
+                if (!incoming.IsImage && !existing.IsImage && existing.Text == incoming.Text)
+                {
+                    existingIndex = i;
+                    break;
+                }
+                if (incoming.IsImage && existing.IsImage &&
+                    incoming.ImageBytes != null && existing.ImageBytes != null &&
+                    incoming.ImageBytes.Length == existing.ImageBytes.Length &&
+                    incoming.ImageWidth == existing.ImageWidth &&
+                    incoming.ImageHeight == existing.ImageHeight &&
+                    incoming.ImageBytes.AsSpan().SequenceEqual(existing.ImageBytes))
+                {
+                    existingIndex = i;
+                    break;
+                }
+            }
+
+            if (existingIndex >= 0)
+            {
+                var existing = _entries[existingIndex];
+                if (incoming.WinRtItem != null) existing.WinRtItem = incoming.WinRtItem;
+                if (!string.IsNullOrEmpty(incoming.Id)) existing.Id = incoming.Id;
+                if (incoming.Timestamp > existing.Timestamp) existing.Timestamp = incoming.Timestamp;
+
+                if (moveToTop && existingIndex > 0)
+                {
+                    _entries.RemoveAt(existingIndex);
+                    _entries.Insert(0, existing);
+                }
+            }
+            else
+            {
+                if (moveToTop)
+                {
+                    _entries.Insert(0, incoming);
+                }
+                else
+                {
+                    _entries.Add(incoming);
+                }
+            }
+
+            if (_entries.Count > _maxEntries)
+            {
+                _entries.RemoveRange(_maxEntries, _entries.Count - _maxEntries);
+            }
+        }
+
+        private void LoadPersistedHistory()
+        {
+            try
+            {
+                if (!File.Exists(_storagePath)) return;
+                string json = File.ReadAllText(_storagePath);
+                var items = JsonSerializer.Deserialize<List<PersistedClipboardItem>>(json);
+                if (items == null) return;
+
+                lock (_sync)
+                {
+                    _entries.Clear();
+                    foreach (var item in items.Take(_maxEntries))
+                    {
+                        if (!string.IsNullOrWhiteSpace(item.Text))
+                        {
+                            _entries.Add(new ClipboardEntry
+                            {
+                                Id = string.IsNullOrEmpty(item.Id) ? Guid.NewGuid().ToString("N") : item.Id,
+                                IsImage = false,
+                                Text = item.Text,
+                                Timestamp = item.Timestamp
+                            });
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void SavePersistedHistoryLocked()
+        {
+            try
+            {
+                var toSave = _entries
+                    .Where(e => !e.IsImage && !string.IsNullOrWhiteSpace(e.Text))
+                    .Take(_maxEntries)
+                    .Select(e => new PersistedClipboardItem
+                    {
+                        Id = e.Id,
+                        Text = e.Text,
+                        Timestamp = e.Timestamp
+                    })
+                    .ToList();
+
+                string json = JsonSerializer.Serialize(toSave, new JsonSerializerOptions { WriteIndented = false });
+                File.WriteAllText(_storagePath, json);
+            }
+            catch { }
+        }
+
+        private static async Task<byte[]?> ReadStreamBytesAsync(global::Windows.Storage.Streams.IRandomAccessStreamReference streamRef)
+        {
+            try
+            {
+                using var readStream = await streamRef.OpenReadAsync();
+                using var netStream = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(readStream);
+                using var ms = new MemoryStream();
+                await netStream.CopyToAsync(ms);
+                return ms.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static byte[]? EncodeBitmapToPng(BitmapSource source)
+        {
+            try
+            {
+                var encoder = new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(source));
+                using var ms = new MemoryStream();
+                encoder.Save(ms);
+                return ms.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        public static BitmapImage? DecodeBitmapFromBytes(byte[]? bytes, int decodePixelWidth = 0)
+        {
+            if (bytes == null || bytes.Length == 0) return null;
+            try
+            {
+                using var ms = new MemoryStream(bytes);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                if (decodePixelWidth > 0)
+                {
+                    bmp.DecodePixelWidth = decodePixelWidth;
+                }
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static (int width, int height) GetImageDimensions(byte[] bytes)
+        {
+            try
+            {
+                using var ms = new MemoryStream(bytes);
+                var frame = BitmapFrame.Create(ms, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
+                return (frame.PixelWidth, frame.PixelHeight);
+            }
+            catch
+            {
+                return (0, 0);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            try
+            {
+                if (_isSubscribed)
+                {
+                    WinRtClipboard.HistoryChanged -= WinRtClipboard_HistoryChanged;
+                    _isSubscribed = false;
+                }
+            }
+            catch { }
+        }
+    }
+}

@@ -1,0 +1,68 @@
+<Window x:Class="Niobe.Windows.ClipboardImagePreviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Niobe Image Preview"
+        Width="400"
+        Height="320"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="#F2F2F7"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        IsHitTestVisible="False"
+        Focusable="False"
+        ShowActivated="False"
+        SizeToContent="WidthAndHeight">
+
+    <Border x:Name="PreviewCard"
+            Margin="18"
+            CornerRadius="18"
+            Background="#F2101014"
+            BorderBrush="#363646"
+            BorderThickness="1.2"
+            Padding="12"
+            SnapsToDevicePixels="True"
+            RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="PreviewScale" ScaleX="1" ScaleY="1"/>
+        </Border.RenderTransform>
+        <Border.Effect>
+            <DropShadowEffect Color="#000000" BlurRadius="32" ShadowDepth="6" Opacity="0.9"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Enlarged Photo Frame -->
+            <Border Grid.Row="0"
+                    CornerRadius="12"
+                    ClipToBounds="True"
+                    Background="#08080A"
+                    BorderBrush="#262632"
+                    BorderThickness="1"
+                    SnapsToDevicePixels="True">
+                <Image x:Name="PreviewImage"
+                       Stretch="Uniform"
+                       SnapsToDevicePixels="True"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+            </Border>
+
+            <!-- Footer Info & Release Hint -->
+            <Grid Grid.Row="1" Margin="2,10,2,0">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <TextBlock Text="&#xEB9F;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9F0A" FontSize="12.5" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="DimensionsText" Text="1920 × 1080" Foreground="#ECECF2" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <TextBlock Text="Отпустите ПКМ, чтобы закрыть"
+                           Foreground="#8A8A9C" FontSize="10.5"
+                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="20,0,0,0"/>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

@@ -1,0 +1,80 @@
+<Window x:Class="Niobe.Windows.PinnedScreenshotWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Niobe Pin"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="#F2F2F7"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        MouseEnter="Window_MouseEnter"
+        MouseLeave="Window_MouseLeave"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        MouseRightButtonUp="Window_MouseRightButtonUp"
+        MouseWheel="Window_MouseWheel">
+
+    <Grid Margin="10">
+        <Border x:Name="PinOuterBorder"
+                CornerRadius="12"
+                Background="#0A0A0E"
+                BorderBrush="#3A3A4A"
+                BorderThickness="1.5"
+                ClipToBounds="True"
+                SnapsToDevicePixels="True">
+            <Border.Effect>
+                <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="4" Opacity="0.82"/>
+            </Border.Effect>
+
+            <Grid>
+                <Image x:Name="PinnedImage"
+                       Stretch="Fill"
+                       SnapsToDevicePixels="True"
+                       RenderOptions.BitmapScalingMode="HighQuality"/>
+
+                <!-- Hover Floating Mini Action Bar -->
+                <Border x:Name="HoverToolbar"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="8"
+                        CornerRadius="10"
+                        Background="#EB101016"
+                        BorderBrush="#2E2E3A"
+                        BorderThickness="1"
+                        Padding="4,3"
+                        Opacity="0"
+                        Visibility="Collapsed"
+                        MouseLeftButtonDown="Toolbar_MouseLeftButtonDown">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource HeaderNavIconButtonStyle}" Width="24" Height="24" FontSize="11.5"
+                                Content="&#xE8C8;" Click="CopyBtn_Click" ToolTip="Копировать (Ctrl+C)"/>
+                        <Button Style="{StaticResource HeaderNavIconButtonStyle}" Width="24" Height="24" FontSize="11.5"
+                                Content="&#xE74E;" Click="SaveBtn_Click" ToolTip="Сохранить PNG"/>
+                        <Button Style="{StaticResource HeaderNavIconButtonStyle}" Width="24" Height="24" FontSize="11.5"
+                                Content="&#xE8C1;" Click="OcrBtn_Click" ToolTip="Распознать текст (OCR)"/>
+                        <Button Style="{StaticResource HeaderNavIconButtonStyle}" Width="24" Height="24" FontSize="11.5"
+                                Content="&#xE7B3;" Click="OpacityBtn_Click" ToolTip="Прозрачность"/>
+                        <Button Style="{StaticResource HeaderNavIconButtonStyle}" Width="24" Height="24" FontSize="10.5"
+                                Content="&#xE711;" Click="CloseBtn_Click" ToolTip="Закрыть (Esc / ПКМ)"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Status / Zoom Badge -->
+                <Border x:Name="StatusPill"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        Margin="8"
+                        CornerRadius="8"
+                        Background="#EB101016"
+                        BorderBrush="#2E2E3A"
+                        BorderThickness="1"
+                        Padding="8,3"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False">
+                    <TextBlock x:Name="StatusPillText" Text="100%" Foreground="#EAEAF2" FontSize="10.5" FontWeight="SemiBold"/>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

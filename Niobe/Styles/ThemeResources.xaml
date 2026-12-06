@@ -1,0 +1,8 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- Liquid spring easing -->
+    <CubicEase x:Key="FluidEaseOut" EasingMode="EaseOut"/>
+    <CubicEase x:Key="FluidEaseInOut" EasingMode="EaseInOut"/>
+</ResourceDictionary>
