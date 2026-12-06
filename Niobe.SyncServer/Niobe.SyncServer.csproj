@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Niobe.SyncServer</AssemblyName>
+    <RootNamespace>Niobe.SyncServer</RootNamespace>
+    <NiobeVersion Condition="Exists('..\VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\VERSION').Trim())</NiobeVersion>
+    <NiobeVersion Condition="'$(NiobeVersion)' == ''">1.4.0</NiobeVersion>
+    <Version>$(NiobeVersion)</Version>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Niobe.Sync.Protocol\Niobe.Sync.Protocol.csproj" />
+  </ItemGroup>
+
+</Project>

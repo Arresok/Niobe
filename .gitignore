@@ -3,6 +3,9 @@
 **/obj/
 **/dist/
 **/dist-portable/
+**/dist-linux/
+Niobe.SyncServer/data/
+**/uploads/
 *.pdb
 
 # IDE & user files

@@ -461,7 +461,7 @@ namespace Niobe
 
         private void Pill_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!_isPinned && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen)
+            if (!_isPinned && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile)
             {
                 _collapseDebounceTimer.Start();
             }

@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using Niobe.Native;
+using Niobe.Sync.Protocol;
 using Windows.ApplicationModel.DataTransfer;
 using WinRtClipboard = Windows.ApplicationModel.DataTransfer.Clipboard;
 using WpfClipboard = System.Windows.Clipboard;
@@ -21,6 +22,7 @@ namespace Niobe.Services
         public int ImageWidth { get; set; }
         public int ImageHeight { get; set; }
         public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.Now;
+        public string? SourceDeviceName { get; set; }
         public ClipboardHistoryItem? WinRtItem { get; set; }
     }
 
@@ -38,10 +40,13 @@ namespace Niobe.Services
         private readonly List<ClipboardEntry> _entries = new();
         private readonly string _storagePath;
         private DateTime _suppressUntilUtc = DateTime.MinValue;
+        private string _lastRemoteHash = string.Empty;
+        private DateTime _lastRemoteHashUntilUtc = DateTime.MinValue;
         private bool _isSubscribed;
         private bool _disposed;
 
         public event EventHandler? HistoryUpdated;
+        public event Action<ClipboardEntry>? LocalEntryCaptured;
 
         public ClipboardHistoryService()
         {
@@ -193,14 +198,87 @@ namespace Niobe.Services
             if (_disposed) return;
             if (DateTime.UtcNow < _suppressUntilUtc) return;
 
-            if (CaptureCurrentClipboard())
+            if (CaptureCurrentClipboard(raiseLocalEvent: true))
             {
                 HistoryUpdated?.Invoke(this, EventArgs.Empty);
             }
         }
 
-        private bool CaptureCurrentClipboard()
+        public void ApplyRemoteEntry(ClipboardSyncPayload payload, string fromDeviceName)
         {
+            if (_disposed || payload == null) return;
+
+            try
+            {
+                _suppressUntilUtc = DateTime.UtcNow.AddMilliseconds(900);
+
+                if (string.Equals(payload.Kind, "image", StringComparison.OrdinalIgnoreCase) &&
+                    !string.IsNullOrWhiteSpace(payload.ImageBase64))
+                {
+                    byte[] bytes = Convert.FromBase64String(payload.ImageBase64);
+                    var bmp = DecodeBitmapFromBytes(bytes);
+                    if (bmp == null) return;
+
+                    string hash = string.IsNullOrWhiteSpace(payload.ContentHash)
+                        ? SyncCryptoHelper.ComputeSha256Hex(bytes)
+                        : payload.ContentHash;
+                    _lastRemoteHash = hash;
+                    _lastRemoteHashUntilUtc = DateTime.UtcNow.AddSeconds(3);
+
+                    WpfClipboard.SetImage(bmp);
+
+                    var entry = new ClipboardEntry
+                    {
+                        IsImage = true,
+                        ImageBytes = bytes,
+                        ImageWidth = payload.ImageWidth > 0 ? payload.ImageWidth : bmp.PixelWidth,
+                        ImageHeight = payload.ImageHeight > 0 ? payload.ImageHeight : bmp.PixelHeight,
+                        SourceDeviceName = fromDeviceName,
+                        Timestamp = DateTimeOffset.Now
+                    };
+
+                    lock (_sync)
+                    {
+                        UpsertEntryLocked(entry, moveToTop: true);
+                    }
+
+                    HistoryUpdated?.Invoke(this, EventArgs.Empty);
+                }
+                else if (!string.IsNullOrWhiteSpace(payload.Text))
+                {
+                    string hash = string.IsNullOrWhiteSpace(payload.ContentHash)
+                        ? SyncCryptoHelper.ComputeSha256Hex(payload.Text)
+                        : payload.ContentHash;
+                    _lastRemoteHash = hash;
+                    _lastRemoteHashUntilUtc = DateTime.UtcNow.AddSeconds(3);
+
+                    WpfClipboard.SetText(payload.Text, System.Windows.TextDataFormat.UnicodeText);
+
+                    var entry = new ClipboardEntry
+                    {
+                        IsImage = false,
+                        Text = payload.Text,
+                        SourceDeviceName = fromDeviceName,
+                        Timestamp = DateTimeOffset.Now
+                    };
+
+                    lock (_sync)
+                    {
+                        UpsertEntryLocked(entry, moveToTop: true);
+                        SavePersistedHistoryLocked();
+                    }
+
+                    HistoryUpdated?.Invoke(this, EventArgs.Empty);
+                }
+            }
+            catch { }
+        }
+
+        private bool CaptureCurrentClipboard(bool raiseLocalEvent = false)
+        {
+            ClipboardEntry? captured = null;
+            string capturedHash = string.Empty;
+
             try
             {
                 if (WpfClipboard.ContainsText())
@@ -208,18 +286,18 @@ namespace Niobe.Services
                     string text = WpfClipboard.GetText();
                     if (!string.IsNullOrWhiteSpace(text))
                     {
+                        capturedHash = SyncCryptoHelper.ComputeSha256Hex(text);
+                        captured = new ClipboardEntry
+                        {
+                            IsImage = false,
+                            Text = text,
+                            Timestamp = DateTimeOffset.Now
+                        };
                         lock (_sync)
                         {
-                            var entry = new ClipboardEntry
-                            {
-                                IsImage = false,
-                                Text = text,
-                                Timestamp = DateTimeOffset.Now
-                            };
-                            UpsertEntryLocked(entry, moveToTop: true);
+                            UpsertEntryLocked(captured, moveToTop: true);
                             SavePersistedHistoryLocked();
                         }
-                        return true;
                     }
                 }
                 else if (WpfClipboard.ContainsImage())
@@ -230,26 +308,38 @@ namespace Niobe.Services
                         byte[]? bytes = EncodeBitmapToPng(img);
                         if (bytes != null && bytes.Length > 0)
                         {
+                            capturedHash = SyncCryptoHelper.ComputeSha256Hex(bytes);
+                            captured = new ClipboardEntry
+                            {
+                                IsImage = true,
+                                ImageBytes = bytes,
+                                ImageWidth = img.PixelWidth,
+                                ImageHeight = img.PixelHeight,
+                                Timestamp = DateTimeOffset.Now
+                            };
                             lock (_sync)
                             {
-                                var entry = new ClipboardEntry
-                                {
-                                    IsImage = true,
-                                    ImageBytes = bytes,
-                                    ImageWidth = img.PixelWidth,
-                                    ImageHeight = img.PixelHeight,
-                                    Timestamp = DateTimeOffset.Now
-                                };
-                                UpsertEntryLocked(entry, moveToTop: true);
+                                UpsertEntryLocked(captured, moveToTop: true);
                             }
-                            return true;
                         }
                     }
                 }
             }
             catch { }
 
-            return false;
+            if (captured == null) return false;
+
+            if (raiseLocalEvent)
+            {
+                bool isEcho = DateTime.UtcNow <= _lastRemoteHashUntilUtc &&
+                              string.Equals(capturedHash, _lastRemoteHash, StringComparison.OrdinalIgnoreCase);
+                if (!isEcho)
+                {
+                    LocalEntryCaptured?.Invoke(captured);
+                }
+            }
+
+            return true;
         }
 
         public async Task PasteEntryAsync(ClipboardEntry entry)
@@ -380,6 +470,7 @@ namespace Niobe.Services
                 var existing = _entries[existingIndex];
                 if (incoming.WinRtItem != null) existing.WinRtItem = incoming.WinRtItem;
                 if (!string.IsNullOrEmpty(incoming.Id)) existing.Id = incoming.Id;
+                if (!string.IsNullOrEmpty(incoming.SourceDeviceName)) existing.SourceDeviceName = incoming.SourceDeviceName;
                 if (incoming.Timestamp > existing.Timestamp) existing.Timestamp = incoming.Timestamp;
 
                 if (moveToTop && existingIndex > 0)

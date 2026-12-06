@@ -249,9 +249,14 @@ namespace Niobe
                         FontSize = 11.5,
                         FontWeight = FontWeights.Medium
                     });
+                    string imgSub = _settings.ClipboardRmbPreview ? $"{timeLabel} · ПКМ — просмотр" : timeLabel;
+                    if (!string.IsNullOrWhiteSpace(entry.SourceDeviceName))
+                    {
+                        imgSub += $" · от {entry.SourceDeviceName}";
+                    }
                     imgInfoStack.Children.Add(new TextBlock
                     {
-                        Text = _settings.ClipboardRmbPreview ? $"{timeLabel} · ПКМ — просмотр" : timeLabel,
+                        Text = imgSub,
                         Foreground = imgTimeFg,
                         FontSize = 9.5
                     });
@@ -329,9 +334,14 @@ namespace Niobe
                     textGlyph = glyph;
                     textGlyphColor = glyphColor;
 
+                    string textSub = (_settings.ClipboardRmbPreview && isLongText) ? $"{timeLabel} · ПКМ — просмотр" : timeLabel;
+                    if (!string.IsNullOrWhiteSpace(entry.SourceDeviceName))
+                    {
+                        textSub += $" · от {entry.SourceDeviceName}";
+                    }
                     textStack.Children.Add(new TextBlock
                     {
-                        Text = (_settings.ClipboardRmbPreview && isLongText) ? $"{timeLabel} · ПКМ — просмотр" : timeLabel,
+                        Text = textSub,
                         Foreground = timeFg,
                         FontSize = 9.5
                     });

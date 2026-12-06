@@ -23,6 +23,11 @@
                 Background="#000000"
                 BorderBrush="#202020"
                 BorderThickness="1.2"
+                AllowDrop="True"
+                PreviewDragEnter="Pill_DragEnter"
+                PreviewDragOver="Pill_DragOver"
+                PreviewDrop="Pill_Drop"
+                PreviewDragLeave="Pill_DragLeave"
                 MouseEnter="Pill_MouseEnter"
                 MouseLeave="Pill_MouseLeave"
                 MouseLeftButtonDown="Pill_MouseLeftButtonDown">
@@ -849,16 +854,67 @@
 
                         <!-- ================= VIEW 3: SHELF TAB ================= -->
                         <Grid x:Name="ShelfTabView" Visibility="Collapsed">
-                            <Border x:Name="ShelfCardBorder" Background="#121214" BorderBrush="#202024" BorderThickness="1" CornerRadius="16" Padding="14">
-                                <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                        <Border Width="48" Height="48" CornerRadius="14" Background="#1A1A22" BorderBrush="#2C2C38" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,10">
-                                            <TextBlock Text="&#xE896;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                        </Border>
-                                        <TextBlock Text="Полка для файлов (Drop Tray)" FontSize="13" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="Перетащите файлы на остров: они останутся здесь, пока вы не вставите их в нужное окно" 
-                                                   Foreground="#8A8A96" FontSize="11" Margin="0,4,0,0" HorizontalAlignment="Center"/>
-                                    </StackPanel>
+                            <Border x:Name="ShelfCardBorder" Background="#121214" BorderBrush="#202024" BorderThickness="1" CornerRadius="16" Padding="12">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Top Header & Controls -->
+                                    <Grid Grid.Row="0" Margin="2,0,2,8">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="Полка файлов (DropTray)" FontSize="12" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                            <Border Background="#1B1B24" BorderBrush="#2D2D3B" BorderThickness="1" CornerRadius="7" Padding="7,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="ShelfCountText" Text="0" FontSize="10" FontWeight="SemiBold" Foreground="#8EA2FF"/>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Border Height="26" Background="#1B1B24" BorderBrush="#2E2E3E" BorderThickness="1" CornerRadius="8"
+                                                    Padding="10,0" Margin="0,0,6,0" Cursor="Hand" MouseLeftButtonDown="ShelfAddFile_Click"
+                                                    ToolTip="Добавить файл на полку">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Добавить" Foreground="#EAEAF4" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Height="26" Background="#1A1A20" BorderBrush="#2B2B34" BorderThickness="1" CornerRadius="8"
+                                                    Padding="9,0" Cursor="Hand" MouseLeftButtonDown="ShelfClear_Click"
+                                                    ToolTip="Убрать все файлы с полки">
+                                                <TextBlock Text="Очистить" Foreground="#A0A0B4" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Connected Device Drop Targets -->
+                                    <Border x:Name="ShelfDevicesBar" Grid.Row="1" Visibility="Collapsed"
+                                            Background="#0E0E13" BorderBrush="#22222C" BorderThickness="1"
+                                            CornerRadius="10" Padding="8,6" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="Бросьте файл на устройство для мгновенной отправки:" FontSize="9.5" Foreground="#7A7A8E" Margin="0,0,0,5"/>
+                                            <WrapPanel x:Name="ShelfDevicesPanel" Orientation="Horizontal"/>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Empty State -->
+                                    <Grid x:Name="ShelfEmptyState" Grid.Row="2" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <Border Width="44" Height="44" CornerRadius="13" Background="#1A1A22" BorderBrush="#2C2C38" BorderThickness="1" HorizontalAlignment="Center" Margin="0,0,0,8">
+                                                <TextBlock Text="&#xE896;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <TextBlock Text="Перетащите файлы на остров Niobe" FontSize="12.5" FontWeight="Bold" Foreground="#FFFFFF" HorizontalAlignment="Center"/>
+                                            <TextBlock Text="Храните файлы здесь и перетаскивайте обратно в любые окна или на подключённые устройства"
+                                                       Foreground="#8A8A96" FontSize="10.5" Margin="0,4,0,0" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="420"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Populated Shelf Items List -->
+                                    <ScrollViewer x:Name="ShelfItemsScroll" Grid.Row="2" Visibility="Collapsed"
+                                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel x:Name="ShelfItemsPanel" Margin="0,0,4,0"/>
+                                    </ScrollViewer>
                                 </Grid>
                             </Border>
                         </Grid>
@@ -1053,10 +1109,17 @@
                                             </StackPanel>
                                         </Button>
                                         <Button x:Name="SettingsCatBtn6" Tag="6" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0">
+                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
                                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                 <TextBlock Text="&#xE83D;" FontFamily="{StaticResource FluentIconFont}" Foreground="#30D158" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                                 <TextBlock Text="HAPP VPN" FontSize="11" FontWeight="SemiBold" Foreground="#EAEAF2" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button x:Name="SettingsCatBtn7" Tag="7" Click="SettingsCategory_Click"
+                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="&#xE895;" FontFamily="{StaticResource FluentIconFont}" Foreground="#5AC8FA" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                                <TextBlock Text="Синхронизация" FontSize="11" FontWeight="SemiBold" Foreground="#EAEAF2" VerticalAlignment="Center"/>
                                             </StackPanel>
                                         </Button>
                                     </StackPanel>

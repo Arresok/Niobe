@@ -1,0 +1,18 @@
+<Window x:Class="Niobe.Windows.NotificationToastHostWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Niobe Notifications"
+        Width="384"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Foreground="#F2F2F7"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        ShowActivated="False"
+        WindowStartupLocation="Manual">
+
+    <StackPanel x:Name="ToastStack" Margin="10,12,14,12" VerticalAlignment="Top"/>
+</Window>

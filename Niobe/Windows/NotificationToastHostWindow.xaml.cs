@@ -1,0 +1,696 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Niobe.Helpers;
+using Niobe.Native;
+using Niobe.Sync.Protocol;
+
+namespace Niobe.Windows
+{
+    public partial class NotificationToastHostWindow : Window
+    {
+        private const int MaxVisibleToasts = 4;
+        private static readonly CubicEase SlideEase = CreateFrozenEase();
+
+        private readonly List<ToastEntry> _activeToasts = new();
+        private IntPtr _hWnd;
+        private int _monitorIndex;
+
+        public event Action<string, string, string>? ReplyRequested;
+        public event Action<string, string>? DismissedByUser;
+
+        private static CubicEase CreateFrozenEase()
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            ease.Freeze();
+            return ease;
+        }
+
+        public NotificationToastHostWindow()
+        {
+            InitializeComponent();
+            SourceInitialized += (s, e) =>
+            {
+                _hWnd = new WindowInteropHelper(this).Handle;
+                Win32.SetNoActivate(_hWnd);
+                PositionTopRight();
+            };
+            Deactivated += (s, e) =>
+            {
+                if (_hWnd != IntPtr.Zero)
+                {
+                    Win32.SetActivatable(_hWnd, false);
+                }
+            };
+            Closed += (s, e) =>
+            {
+                foreach (var toast in _activeToasts.ToArray())
+                {
+                    toast.Timer.Stop();
+                }
+                _activeToasts.Clear();
+            };
+        }
+
+        public void SetMonitorIndex(int monitorIndex)
+        {
+            _monitorIndex = monitorIndex;
+            if (IsVisible)
+            {
+                PositionTopRight();
+            }
+        }
+
+        public void ShowNotification(
+            NotificationSyncPayload payload,
+            string fromDeviceId,
+            string fromDeviceName,
+            string? localFilePath = null)
+        {
+            if (payload == null) return;
+
+            while (_activeToasts.Count >= MaxVisibleToasts)
+            {
+                DismissToast(_activeToasts[0], notifyRemote: false);
+            }
+
+            string? otp = !string.IsNullOrWhiteSpace(payload.OtpCode)
+                ? payload.OtpCode.Trim()
+                : SyncCryptoHelper.ExtractOtpCode(payload.Title, payload.Body);
+
+            Color accent = ParseAccentColor(payload.AccentHex);
+            double durationMs = (!string.IsNullOrEmpty(otp) || !string.IsNullOrEmpty(localFilePath)) ? 10000.0 : 6500.0;
+
+            var slideTransform = new TranslateTransform(64, 0);
+            var card = new Border
+            {
+                Background = UiBrushes.Get(Color.FromArgb(242, 16, 16, 20)),
+                BorderBrush = UiBrushes.Get(46, 46, 60),
+                BorderThickness = new Thickness(1.1),
+                CornerRadius = new CornerRadius(16),
+                Margin = new Thickness(0, 0, 0, 10),
+                ClipToBounds = true,
+                Opacity = 0.0,
+                RenderTransform = slideTransform,
+                SnapsToDevicePixels = true,
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 24,
+                    ShadowDepth = 4,
+                    Opacity = 0.75
+                }
+            };
+
+            var outerGrid = new Grid();
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var accentBar = new Border
+            {
+                Background = UiBrushes.Get(accent),
+                CornerRadius = new CornerRadius(1.5)
+            };
+            Grid.SetColumn(accentBar, 0);
+            outerGrid.Children.Add(accentBar);
+
+            var contentRoot = new Grid { Margin = new Thickness(12, 10, 12, 0) };
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            // Row 0: App Icon + App Name + Source Device + Close Button
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var headerLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            BitmapSource? iconBmp = DecodeBase64Bitmap(payload.AppIconBase64);
+            if (iconBmp != null)
+            {
+                headerLeft.Children.Add(new Border
+                {
+                    Width = 20,
+                    Height = 20,
+                    CornerRadius = new CornerRadius(6),
+                    ClipToBounds = true,
+                    Margin = new Thickness(0, 0, 7, 0),
+                    Child = new Image
+                    {
+                        Source = iconBmp,
+                        Stretch = Stretch.UniformToFill
+                    }
+                });
+            }
+            else
+            {
+                headerLeft.Children.Add(new Border
+                {
+                    Width = 20,
+                    Height = 20,
+                    CornerRadius = new CornerRadius(6),
+                    Background = UiBrushes.Get(26, 26, 36),
+                    BorderBrush = UiBrushes.Get(46, 46, 62),
+                    BorderThickness = new Thickness(1),
+                    Margin = new Thickness(0, 0, 7, 0),
+                    Child = new TextBlock
+                    {
+                        Text = !string.IsNullOrEmpty(localFilePath) ? "\uE8E5" : "\uEA8F",
+                        FontFamily = UiBrushes.FluentIconFont,
+                        Foreground = UiBrushes.Get(accent),
+                        FontSize = 10.5,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                });
+            }
+
+            string appLabel = string.IsNullOrWhiteSpace(payload.AppName) ? "Уведомление" : payload.AppName;
+            headerLeft.Children.Add(new TextBlock
+            {
+                Text = appLabel,
+                Foreground = UiBrushes.Get(196, 196, 212),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 155,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            if (!string.IsNullOrWhiteSpace(fromDeviceName))
+            {
+                headerLeft.Children.Add(new Border
+                {
+                    Background = UiBrushes.Get(26, 26, 36),
+                    BorderBrush = UiBrushes.Get(42, 42, 56),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(7, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = fromDeviceName,
+                        Foreground = UiBrushes.Get(142, 162, 255),
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.SemiBold,
+                        MaxWidth = 95,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                });
+            }
+
+            Grid.SetColumn(headerLeft, 0);
+            headerGrid.Children.Add(headerLeft);
+
+            var closeBtn = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(7),
+                Background = UiBrushes.Get(24, 24, 30),
+                BorderBrush = UiBrushes.Get(40, 40, 50),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = "Закрыть",
+                Child = new TextBlock
+                {
+                    Text = "\uE711",
+                    FontFamily = UiBrushes.FluentIconFont,
+                    Foreground = UiBrushes.Get(170, 170, 188),
+                    FontSize = 9,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            Grid.SetColumn(closeBtn, 1);
+            headerGrid.Children.Add(closeBtn);
+            Grid.SetRow(headerGrid, 0);
+            contentRoot.Children.Add(headerGrid);
+
+            // Row 1: Title + Body
+            var textStack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            if (!string.IsNullOrWhiteSpace(payload.Title))
+            {
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = payload.Title,
+                    Foreground = Brushes.White,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.Bold,
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 40,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Margin = new Thickness(0, 0, 0, 2)
+                });
+            }
+            if (!string.IsNullOrWhiteSpace(payload.Body))
+            {
+                textStack.Children.Add(new TextBlock
+                {
+                    Text = payload.Body,
+                    Foreground = UiBrushes.Get(210, 210, 224),
+                    FontSize = 11.5,
+                    LineHeight = 16.5,
+                    LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
+                    TextWrapping = TextWrapping.Wrap,
+                    MaxHeight = 70,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
+            Grid.SetRow(textStack, 1);
+            contentRoot.Children.Add(textStack);
+
+            // Row 2: Action buttons + Inline Reply Box
+            var actionsArea = new StackPanel { Margin = new Thickness(0, 0, 0, 9) };
+            var buttonsRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            bool hasActions = false;
+
+            if (!string.IsNullOrEmpty(otp))
+            {
+                hasActions = true;
+                var otpLabel = new TextBlock
+                {
+                    Text = $"Копировать {otp}",
+                    Foreground = Brushes.White,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var otpBtn = CreateActionPill(accent, otpLabel);
+                otpBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    try { Clipboard.SetText(otp); } catch { }
+                    otpLabel.Text = "Скопировано ✓";
+                };
+                buttonsRow.Children.Add(otpBtn);
+            }
+
+            if (!string.IsNullOrEmpty(localFilePath) && File.Exists(localFilePath))
+            {
+                hasActions = true;
+                var openBtn = CreateActionPill(Color.FromRgb(48, 209, 88), new TextBlock
+                {
+                    Text = "Открыть",
+                    Foreground = Brushes.White,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                openBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    try { Process.Start(new ProcessStartInfo(localFilePath) { UseShellExecute = true }); } catch { }
+                };
+                buttonsRow.Children.Add(openBtn);
+
+                var folderBtn = CreateSecondaryPill("В папке");
+                folderBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    try { Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{localFilePath}\"") { UseShellExecute = true }); } catch { }
+                };
+                buttonsRow.Children.Add(folderBtn);
+            }
+
+            Grid? replyRow = null;
+            TextBox? replyBox = null;
+            if (payload.CanReply && string.IsNullOrEmpty(localFilePath))
+            {
+                hasActions = true;
+                var replyBtn = CreateSecondaryPill("Ответить");
+                buttonsRow.Children.Add(replyBtn);
+
+                replyRow = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 7, 0, 0) };
+                replyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                replyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                replyBox = new TextBox
+                {
+                    Height = 28,
+                    Background = UiBrushes.Get(12, 12, 18),
+                    Foreground = Brushes.White,
+                    CaretBrush = Brushes.White,
+                    BorderBrush = UiBrushes.Get(52, 52, 68),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(8, 4, 8, 4),
+                    FontSize = 11,
+                    VerticalContentAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(replyBox, 0);
+                replyRow.Children.Add(replyBox);
+
+                var sendBtn = CreateActionPill(accent, new TextBlock
+                {
+                    Text = "Отправить",
+                    Foreground = Brushes.White,
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                sendBtn.Margin = new Thickness(6, 0, 0, 0);
+                Grid.SetColumn(sendBtn, 1);
+                replyRow.Children.Add(sendBtn);
+
+                replyBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    if (replyRow.Visibility != Visibility.Visible)
+                    {
+                        replyRow.Visibility = Visibility.Visible;
+                        replyBtn.Visibility = Visibility.Collapsed;
+                        if (_hWnd != IntPtr.Zero)
+                        {
+                            Win32.SetActivatable(_hWnd, true);
+                        }
+                        Activate();
+                        replyBox.Focus();
+                        PositionTopRight();
+                    }
+                };
+
+                void SubmitReply()
+                {
+                    string replyText = replyBox.Text.Trim();
+                    if (string.IsNullOrEmpty(replyText)) return;
+                    ReplyRequested?.Invoke(fromDeviceId, payload.NotificationId, replyText);
+                    if (_hWnd != IntPtr.Zero)
+                    {
+                        Win32.SetActivatable(_hWnd, false);
+                    }
+                }
+
+                sendBtn.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                    SubmitReply();
+                    if (entry != null) DismissToast(entry, notifyRemote: false);
+                };
+
+                replyBox.KeyDown += (s, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        e.Handled = true;
+                        var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                        SubmitReply();
+                        if (entry != null) DismissToast(entry, notifyRemote: false);
+                    }
+                    else if (e.Key == Key.Escape)
+                    {
+                        e.Handled = true;
+                        var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                        if (entry != null) DismissToast(entry, notifyRemote: false);
+                    }
+                };
+            }
+
+            if (hasActions)
+            {
+                actionsArea.Children.Add(buttonsRow);
+                if (replyRow != null) actionsArea.Children.Add(replyRow);
+                Grid.SetRow(actionsArea, 2);
+                contentRoot.Children.Add(actionsArea);
+            }
+
+            // Row 3: Auto-dismiss countdown strip
+            var progressScale = new ScaleTransform(1.0, 1.0);
+            var progressTrack = new Border
+            {
+                Height = 2.5,
+                Margin = new Thickness(0, 0, 0, 8),
+                CornerRadius = new CornerRadius(1.25),
+                Background = UiBrushes.Get(28, 28, 36),
+                Child = new Border
+                {
+                    Background = UiBrushes.Get(accent),
+                    CornerRadius = new CornerRadius(1.25),
+                    RenderTransformOrigin = new Point(0, 0.5),
+                    RenderTransform = progressScale
+                }
+            };
+            Grid.SetRow(progressTrack, 3);
+            contentRoot.Children.Add(progressTrack);
+
+            Grid.SetColumn(contentRoot, 1);
+            outerGrid.Children.Add(contentRoot);
+            card.Child = outerGrid;
+
+            var toastEntry = new ToastEntry
+            {
+                NotificationId = payload.NotificationId,
+                FromDeviceId = fromDeviceId,
+                Card = card,
+                SlideTransform = slideTransform,
+                ProgressScale = progressScale,
+                ReplyRow = replyRow,
+                RemainingMs = durationMs,
+                TotalMs = durationMs
+            };
+
+            toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(50);
+            toastEntry.Timer.Tick += (s, e) =>
+            {
+                bool paused = toastEntry.IsHovered || (toastEntry.ReplyRow != null && toastEntry.ReplyRow.Visibility == Visibility.Visible);
+                if (paused) return;
+
+                toastEntry.RemainingMs = Math.Max(0, toastEntry.RemainingMs - 50);
+                toastEntry.ProgressScale.ScaleX = toastEntry.RemainingMs / toastEntry.TotalMs;
+                if (toastEntry.RemainingMs <= 0)
+                {
+                    DismissToast(toastEntry, notifyRemote: false);
+                }
+            };
+
+            card.MouseEnter += (s, e) => toastEntry.IsHovered = true;
+            card.MouseLeave += (s, e) => toastEntry.IsHovered = false;
+            closeBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                DismissToast(toastEntry, notifyRemote: true);
+            };
+
+            _activeToasts.Add(toastEntry);
+            ToastStack.Children.Add(card);
+
+            if (!IsVisible)
+            {
+                Show();
+            }
+
+            UpdateLayout();
+            PositionTopRight();
+
+            if (_hWnd != IntPtr.Zero)
+            {
+                Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, 0, 0, 0, 0,
+                    Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
+            }
+
+            var inDur = TimeSpan.FromMilliseconds(240);
+            card.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, inDur) { EasingFunction = SlideEase });
+            slideTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(64.0, 0.0, inDur) { EasingFunction = SlideEase });
+            toastEntry.Timer.Start();
+        }
+
+        public void DismissById(string notificationId)
+        {
+            if (string.IsNullOrWhiteSpace(notificationId)) return;
+            var match = _activeToasts.FirstOrDefault(t => string.Equals(t.NotificationId, notificationId, StringComparison.Ordinal));
+            if (match != null)
+            {
+                DismissToast(match, notifyRemote: false);
+            }
+        }
+
+        private void DismissToast(ToastEntry entry, bool notifyRemote)
+        {
+            if (entry.IsClosing) return;
+            entry.IsClosing = true;
+            entry.Timer.Stop();
+
+            if (notifyRemote && !string.IsNullOrWhiteSpace(entry.NotificationId))
+            {
+                DismissedByUser?.Invoke(entry.FromDeviceId, entry.NotificationId);
+            }
+
+            var outDur = TimeSpan.FromMilliseconds(180);
+            var fade = new DoubleAnimation(entry.Card.Opacity, 0.0, outDur) { EasingFunction = SlideEase };
+            var slide = new DoubleAnimation(0.0, 48.0, outDur) { EasingFunction = SlideEase };
+            fade.Completed += (s, e) =>
+            {
+                _activeToasts.Remove(entry);
+                ToastStack.Children.Remove(entry.Card);
+                if (_activeToasts.Count == 0)
+                {
+                    if (_hWnd != IntPtr.Zero)
+                    {
+                        Win32.SetActivatable(_hWnd, false);
+                    }
+                    if (IsVisible) Hide();
+                }
+                else
+                {
+                    UpdateLayout();
+                    PositionTopRight();
+                }
+            };
+
+            entry.Card.BeginAnimation(OpacityProperty, fade);
+            entry.SlideTransform.BeginAnimation(TranslateTransform.XProperty, slide);
+        }
+
+        private void PositionTopRight()
+        {
+            try
+            {
+                var monitors = Win32.GetMonitors();
+                Win32.MonitorDisplayInfo? target = null;
+                if (monitors.Count > 0)
+                {
+                    if (_monitorIndex > 0)
+                    {
+                        target = monitors.FirstOrDefault(m => m.Index == _monitorIndex);
+                    }
+                    target ??= monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+                }
+
+                if (target != null)
+                {
+                    IntPtr hMon = NativeMonitorFromRect(target.Bounds);
+                    Win32.MONITORINFO mi = new() { cbSize = Marshal.SizeOf<Win32.MONITORINFO>() };
+                    Win32.RECT work = Win32.GetMonitorInfo(hMon, ref mi) ? mi.rcWork : target.Bounds;
+
+                    var source = PresentationSource.FromVisual(this);
+                    var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+                    var topRight = transform.Transform(new Point(work.Right, work.Top));
+
+                    Left = Math.Round(topRight.X - Width);
+                    Top = Math.Round(topRight.Y + 8.0);
+                    return;
+                }
+            }
+            catch { }
+
+            var wa = SystemParameters.WorkArea;
+            Left = Math.Round(wa.Right - Width);
+            Top = Math.Round(wa.Top + 8.0);
+        }
+
+        private static IntPtr NativeMonitorFromRect(Win32.RECT rect)
+        {
+            var r = rect;
+            return MonitorFromRect(ref r, 2);
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromRect([In] ref Win32.RECT lprc, uint dwFlags);
+
+        private static Border CreateActionPill(Color accent, UIElement child)
+        {
+            Color bg = Color.FromArgb(46, accent.R, accent.G, accent.B);
+            Color border = Color.FromArgb(140, accent.R, accent.G, accent.B);
+            return new Border
+            {
+                Height = 26,
+                CornerRadius = new CornerRadius(8),
+                Background = UiBrushes.Get(bg),
+                BorderBrush = UiBrushes.Get(border),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = Cursors.Hand,
+                Child = child
+            };
+        }
+
+        private static Border CreateSecondaryPill(string label)
+        {
+            return new Border
+            {
+                Height = 26,
+                CornerRadius = new CornerRadius(8),
+                Background = UiBrushes.Get(28, 28, 36),
+                BorderBrush = UiBrushes.Get(48, 48, 62),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 0, 6, 0),
+                Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = label,
+                    Foreground = UiBrushes.Get(220, 220, 232),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+        }
+
+        private static Color ParseAccentColor(string? hex)
+        {
+            if (!string.IsNullOrWhiteSpace(hex))
+            {
+                try
+                {
+                    var obj = ColorConverter.ConvertFromString(hex.Trim());
+                    if (obj is Color c) return c;
+                }
+                catch { }
+            }
+            return Color.FromRgb(142, 162, 255);
+        }
+
+        private static BitmapSource? DecodeBase64Bitmap(string? base64)
+        {
+            if (string.IsNullOrWhiteSpace(base64)) return null;
+            try
+            {
+                byte[] bytes = Convert.FromBase64String(base64);
+                using var ms = new MemoryStream(bytes);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.DecodePixelWidth = 40;
+                bmp.StreamSource = ms;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private sealed class ToastEntry
+        {
+            public string NotificationId { get; init; } = string.Empty;
+            public string FromDeviceId { get; init; } = string.Empty;
+            public Border Card { get; init; } = null!;
+            public TranslateTransform SlideTransform { get; init; } = null!;
+            public ScaleTransform ProgressScale { get; init; } = null!;
+            public Grid? ReplyRow { get; init; }
+            public DispatcherTimer Timer { get; } = new();
+            public double RemainingMs { get; set; }
+            public double TotalMs { get; init; }
+            public bool IsHovered { get; set; }
+            public bool IsClosing { get; set; }
+        }
+    }
+}

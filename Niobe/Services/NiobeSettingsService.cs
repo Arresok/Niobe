@@ -74,6 +74,20 @@ namespace Niobe.Services
         public bool ClipboardRmbPreview { get; set; } = true;
         public bool LaunchAtStartup { get; set; } = false;
         public int MonitorIndex { get; set; } = 0; // 0 = Primary / Auto
+
+        // Niobe Sync (PC <-> Linux SyncServer <-> Android)
+        public bool SyncEnabled { get; set; } = false;
+        public string SyncDeviceId { get; set; } = "";
+        public string SyncDeviceName { get; set; } = "";
+        public string SyncServerUrl { get; set; } = "";
+        public string SyncLocalServerUrl { get; set; } = "";
+        public string SyncSecret { get; set; } = "";
+        public bool SyncClipboard { get; set; } = true;
+        public bool SyncClipboardImages { get; set; } = true;
+        public bool SyncNotifications { get; set; } = true;
+        public bool SyncAutoCopyOtp { get; set; } = false;
+        public bool SyncFiles { get; set; } = true;
+        public string SyncDownloadsFolder { get; set; } = "";
     }
 
     public readonly record struct ThemePalette(
@@ -143,7 +157,20 @@ namespace Niobe.Services
 
             // Sync startup flag with actual Windows Run registry key
             Current.LaunchAtStartup = IsStartupEnabledInRegistry();
+            Current = ClampSettings(Current);
             return Current;
+        }
+
+        public static string GetEffectiveSyncDownloadsFolder(NiobeSettings settings)
+        {
+            if (!string.IsNullOrWhiteSpace(settings.SyncDownloadsFolder))
+            {
+                return settings.SyncDownloadsFolder;
+            }
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                "Downloads",
+                "Niobe");
         }
 
         public void Save()
@@ -373,6 +400,12 @@ namespace Niobe.Services
                 .ToList();
             s.HappExePath = (s.HappExePath ?? "").Trim();
             s.HappSubscriptionUrl = (s.HappSubscriptionUrl ?? "").Trim();
+            s.SyncDeviceId = string.IsNullOrWhiteSpace(s.SyncDeviceId) ? Guid.NewGuid().ToString("N") : s.SyncDeviceId.Trim();
+            s.SyncDeviceName = string.IsNullOrWhiteSpace(s.SyncDeviceName) ? Environment.MachineName : s.SyncDeviceName.Trim();
+            s.SyncServerUrl = (s.SyncServerUrl ?? "").Trim().TrimEnd('/');
+            s.SyncLocalServerUrl = (s.SyncLocalServerUrl ?? "").Trim().TrimEnd('/');
+            s.SyncSecret = (s.SyncSecret ?? "").Trim();
+            s.SyncDownloadsFolder = (s.SyncDownloadsFolder ?? "").Trim();
             s.HappServers ??= new List<HappServerConfig>();
             var cleanedServers = new List<HappServerConfig>(s.HappServers.Count);
             foreach (var srv in s.HappServers)

@@ -20,6 +20,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\Niobe.Sync.Protocol\Niobe.Sync.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="NAudio.Wasapi" Version="3.3.0" />
     <PackageReference Include="QRCoder" Version="1.8.1" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />

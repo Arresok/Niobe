@@ -2,15 +2,19 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Niobe.Helpers;
 using Niobe.Native;
 using Niobe.Services;
+using Niobe.Sync.Protocol;
+using QRCoder;
 
 namespace Niobe
 {
@@ -20,6 +24,10 @@ namespace Niobe
 
         private Action? _refreshBlockPreviewVisuals;
         private bool _syncingLayoutSliders;
+        private Border? _syncLiveDot;
+        private TextBlock? _syncLiveStatusText;
+        private TextBlock? _syncLiveUrlText;
+        private WrapPanel? _syncLiveDevicesPanel;
 
         private void ApplySettingsToUI()
         {
@@ -146,7 +154,7 @@ namespace Niobe
                 SourcesMixerOverlay.Opacity = 0.0;
             }
 
-            _activeSettingsCategory = Math.Clamp(category, 0, 6);
+            _activeSettingsCategory = Math.Clamp(category, 0, 7);
             UpdateSettingsNavVisuals();
             RenderSettingsCategory(_activeSettingsCategory);
 
@@ -190,7 +198,7 @@ namespace Niobe
         {
             if (sender is Button btn && btn.Tag != null && int.TryParse(btn.Tag.ToString(), out int cat))
             {
-                _activeSettingsCategory = Math.Clamp(cat, 0, 6);
+                _activeSettingsCategory = Math.Clamp(cat, 0, 7);
                 UpdateSettingsNavVisuals();
                 RenderSettingsCategory(_activeSettingsCategory);
             }
@@ -202,6 +210,7 @@ namespace Niobe
             _settingsService.ResetToDefaults();
             _clipboardService.SetMaxEntries(_settings.ClipboardHistoryLimit);
             HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+            ApplySyncSettingsAndReconnect();
             ApplySettingsToUI();
             if (_isExpanded && _activeTabIndex == 1)
                 RenderClipboardHistory();
@@ -213,7 +222,7 @@ namespace Niobe
 
         private void UpdateSettingsNavVisuals()
         {
-            var navBtns = new[] { SettingsCatBtn0, SettingsCatBtn1, SettingsCatBtn2, SettingsCatBtn3, SettingsCatBtn4, SettingsCatBtn5, SettingsCatBtn6 };
+            var navBtns = new[] { SettingsCatBtn0, SettingsCatBtn1, SettingsCatBtn2, SettingsCatBtn3, SettingsCatBtn4, SettingsCatBtn5, SettingsCatBtn6, SettingsCatBtn7 };
             var activeBg = UiBrushes.Get(30, 30, 42);
             var activeBorder = UiBrushes.Get(56, 56, 78);
 
@@ -231,6 +240,10 @@ namespace Niobe
         {
             if (SettingsContentContainer == null) return;
             _refreshBlockPreviewVisuals = null;
+            _syncLiveDot = null;
+            _syncLiveStatusText = null;
+            _syncLiveUrlText = null;
+            _syncLiveDevicesPanel = null;
             SettingsContentContainer.Children.Clear();
 
             switch (category)
@@ -649,6 +662,61 @@ namespace Niobe
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СЕРВЕРЫ В БЛОКЕ VPN"));
                     SettingsContentContainer.Children.Add(CreateHappServersEditorCard());
+                    break;
+
+                case 7: // Синхронизация
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СТАТУС СИНХРОНИЗАЦИИ"));
+                    SettingsContentContainer.Children.Add(CreateSyncStatusCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Включить синхронизацию",
+                        "Подключаться к вашему серверу Niobe SyncServer (ПК / Android)",
+                        _settings.SyncEnabled,
+                        val =>
+                        {
+                            _settings.SyncEnabled = val;
+                            _settingsService.Save();
+                            ApplySyncSettingsAndReconnect();
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СЕРВЕР И ПОДКЛЮЧЕНИЕ"));
+                    var qrHostContainer = new StackPanel();
+                    SettingsContentContainer.Children.Add(CreateSyncConnectionCard(() => RefreshSyncQrCard(qrHostContainer)));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПРИВЯЗКА УСТРОЙСТВА (QR)"));
+                    SettingsContentContainer.Children.Add(qrHostContainer);
+                    RefreshSyncQrCard(qrHostContainer);
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МОДУЛИ СИНХРОНИЗАЦИИ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Общий буфер обмена",
+                        "Автоматический обмен текстом между устройствами",
+                        _settings.SyncClipboard,
+                        val => { _settings.SyncClipboard = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Синхронизация картинок в буфере",
+                        "Передавать скопированные изображения (до 6 МБ)",
+                        _settings.SyncClipboardImages,
+                        val => { _settings.SyncClipboardImages = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Плавающие уведомления справа сверху",
+                        "Показывать уведомления с телефона и входящие файлы",
+                        _settings.SyncNotifications,
+                        val => { _settings.SyncNotifications = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Автокопирование кодов (OTP)",
+                        "Сразу копировать одноразовые коды из уведомлений в буфер ПК",
+                        _settings.SyncAutoCopyOtp,
+                        val => { _settings.SyncAutoCopyOtp = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Приём файлов в DropTray",
+                        "Автоматически скачивать входящие файлы и добавлять их на полку",
+                        _settings.SyncFiles,
+                        val => { _settings.SyncFiles = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
+                        "Папка входящих файлов",
+                        NiobeSettingsService.GetEffectiveSyncDownloadsFolder(_settings),
+                        path => { _settings.SyncDownloadsFolder = path; _settingsService.Save(); }));
                     break;
             }
         }
@@ -3014,6 +3082,387 @@ namespace Niobe
             card.Child = grid;
             return card;
         }
+
+        #region Sync Settings UI
+
+        private void OnSyncConnectionStateUpdated(bool connected, string status, string? activeUrl)
+        {
+            if (_syncLiveDot != null)
+            {
+                _syncLiveDot.Background = UiBrushes.Get(connected
+                    ? Color.FromRgb(48, 209, 88)
+                    : Color.FromRgb(255, 159, 10));
+            }
+            if (_syncLiveStatusText != null)
+            {
+                _syncLiveStatusText.Text = status;
+                _syncLiveStatusText.Foreground = UiBrushes.Get(connected
+                    ? Color.FromRgb(126, 224, 152)
+                    : Color.FromRgb(224, 224, 234));
+            }
+            if (_syncLiveUrlText != null)
+            {
+                _syncLiveUrlText.Text = !string.IsNullOrWhiteSpace(activeUrl)
+                    ? $"Активный узел: {activeUrl}"
+                    : "Укажите адрес сервера Linux-ноутбука и общий секретный ключ";
+            }
+        }
+
+        private void OnSyncDevicesUpdatedInSettings()
+        {
+            if (_syncLiveDevicesPanel == null) return;
+            _syncLiveDevicesPanel.Children.Clear();
+
+            var devices = _syncService.RemoteOnlineDevices;
+            if (devices.Count == 0)
+            {
+                _syncLiveDevicesPanel.Children.Add(new TextBlock
+                {
+                    Text = _syncService.IsConnected ? "Других устройств в сети пока нет" : "Не подключено",
+                    FontSize = 9.5,
+                    Foreground = UiBrushes.Get(120, 120, 136)
+                });
+                return;
+            }
+
+            foreach (var dev in devices)
+            {
+                string glyph = string.Equals(dev.Platform, "android", StringComparison.OrdinalIgnoreCase) ? "\uE8EA" : "\uE7F4";
+                string label = dev.BatteryPercent.HasValue ? $"{dev.DeviceName} · {dev.BatteryPercent}%" : dev.DeviceName;
+                _syncLiveDevicesPanel.Children.Add(new Border
+                {
+                    Background = UiBrushes.Get(22, 24, 34),
+                    BorderBrush = UiBrushes.Get(46, 50, 68),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(7),
+                    Padding = new Thickness(7, 3, 7, 3),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Child = new StackPanel
+                    {
+                        Orientation = Orientation.Horizontal,
+                        Children =
+                        {
+                            new TextBlock
+                            {
+                                Text = glyph,
+                                FontFamily = UiBrushes.FluentIconFont,
+                                Foreground = UiBrushes.Get(142, 162, 255),
+                                FontSize = 10,
+                                Margin = new Thickness(0, 0, 5, 0),
+                                VerticalAlignment = VerticalAlignment.Center
+                            },
+                            new TextBlock
+                            {
+                                Text = label,
+                                Foreground = UiBrushes.Get(230, 230, 240),
+                                FontSize = 10,
+                                FontWeight = FontWeights.SemiBold,
+                                VerticalAlignment = VerticalAlignment.Center
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        private UIElement CreateSyncStatusCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var left = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var titleRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            _syncLiveDot = new Border
+            {
+                Width = 7,
+                Height = 7,
+                CornerRadius = new CornerRadius(3.5),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            titleRow.Children.Add(_syncLiveDot);
+
+            _syncLiveStatusText = new TextBlock
+            {
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            titleRow.Children.Add(_syncLiveStatusText);
+            left.Children.Add(titleRow);
+
+            _syncLiveUrlText = new TextBlock
+            {
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(126, 126, 142),
+                Margin = new Thickness(0, 2, 0, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            left.Children.Add(_syncLiveUrlText);
+
+            Grid.SetColumn(left, 0);
+            topGrid.Children.Add(left);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var reconnectBtn = CreateActionChipButton(
+                "Переподключить",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(28, 30, 44),
+                Color.FromRgb(48, 52, 76));
+            reconnectBtn.Margin = new Thickness(0, 0, 6, 0);
+            reconnectBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                ApplySyncSettingsAndReconnect();
+            };
+            btns.Children.Add(reconnectBtn);
+
+            var testToastBtn = CreateActionChipButton(
+                "Тест тоста",
+                Color.FromRgb(48, 209, 88),
+                Color.FromRgb(20, 34, 28),
+                Color.FromRgb(42, 74, 58));
+            testToastBtn.Margin = new Thickness(0);
+            testToastBtn.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                if (_syncService.IsConnected)
+                {
+                    var (ok, _) = await _syncService.SendTestNotificationAsync();
+                    if (!ok) ShowLocalDemoToast();
+                }
+                else
+                {
+                    ShowLocalDemoToast();
+                }
+            };
+            btns.Children.Add(testToastBtn);
+
+            Grid.SetColumn(btns, 1);
+            topGrid.Children.Add(btns);
+            outer.Children.Add(topGrid);
+
+            _syncLiveDevicesPanel = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+            outer.Children.Add(_syncLiveDevicesPanel);
+
+            OnSyncConnectionStateUpdated(_syncService.IsConnected, _syncService.StatusText, _syncService.ActiveServerUrl);
+            OnSyncDevicesUpdatedInSettings();
+
+            card.Child = outer;
+            return card;
+        }
+
+        private UIElement CreateSyncConnectionCard(Action onConfigUpdated)
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            outer.Children.Add(CreateFieldLabel("Имя этого ПК"));
+            var nameBox = CreateDarkInputBox(_settings.SyncDeviceName);
+            nameBox.Margin = new Thickness(0, 0, 0, 7);
+            outer.Children.Add(nameBox);
+
+            outer.Children.Add(CreateFieldLabel("Адрес сервера (Tailscale / домен, например http://100.64.0.10:7890)"));
+            var urlBox = CreateDarkInputBox(_settings.SyncServerUrl);
+            urlBox.Margin = new Thickness(0, 0, 0, 7);
+            outer.Children.Add(urlBox);
+
+            outer.Children.Add(CreateFieldLabel("Локальный адрес Wi-Fi (необязательно, например http://192.168.1.50:7890)"));
+            var localUrlBox = CreateDarkInputBox(_settings.SyncLocalServerUrl);
+            localUrlBox.Margin = new Thickness(0, 0, 0, 7);
+            outer.Children.Add(localUrlBox);
+
+            outer.Children.Add(CreateFieldLabel("Секретный ключ E2EE (из Niobe.SyncServer)"));
+            var secretGrid = new Grid { Margin = new Thickness(0, 0, 0, 9) };
+            secretGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            secretGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var secretBox = CreateDarkInputBox(_settings.SyncSecret);
+            Grid.SetColumn(secretBox, 0);
+            secretGrid.Children.Add(secretBox);
+
+            var genBtn = CreateActionChipButton(
+                "Новый ключ",
+                Color.FromRgb(200, 200, 214),
+                Color.FromRgb(26, 26, 34),
+                Color.FromRgb(42, 42, 54));
+            genBtn.Height = 28;
+            genBtn.Margin = new Thickness(6, 0, 0, 0);
+            genBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                secretBox.Text = SyncCryptoHelper.GenerateSecret();
+            };
+            Grid.SetColumn(genBtn, 1);
+            secretGrid.Children.Add(genBtn);
+            outer.Children.Add(secretGrid);
+
+            var footer = new Grid();
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var saveNote = new TextBlock
+            {
+                Text = "Трафик буфера, уведомлений и ответов шифруется ключом на устройстве (AES-256-GCM)",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(122, 122, 138),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            Grid.SetColumn(saveNote, 0);
+            footer.Children.Add(saveNote);
+
+            var applyBtn = CreateActionChipButton(
+                "Сохранить и подключить",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(30, 34, 52),
+                Color.FromRgb(54, 62, 92));
+            applyBtn.Margin = new Thickness(0);
+            applyBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                _settings.SyncDeviceName = string.IsNullOrWhiteSpace(nameBox.Text) ? Environment.MachineName : nameBox.Text.Trim();
+                _settings.SyncServerUrl = urlBox.Text.Trim().TrimEnd('/');
+                _settings.SyncLocalServerUrl = localUrlBox.Text.Trim().TrimEnd('/');
+                _settings.SyncSecret = secretBox.Text.Trim();
+                if (!_settings.SyncEnabled &&
+                    (!string.IsNullOrEmpty(_settings.SyncServerUrl) || !string.IsNullOrEmpty(_settings.SyncLocalServerUrl)) &&
+                    !string.IsNullOrEmpty(_settings.SyncSecret))
+                {
+                    _settings.SyncEnabled = true;
+                }
+                _settingsService.Save();
+                ApplySyncSettingsAndReconnect();
+                onConfigUpdated();
+                ShowTemporaryStatus("Настройки синхронизации сохранены", 2.5);
+            };
+            Grid.SetColumn(applyBtn, 1);
+            footer.Children.Add(applyBtn);
+
+            outer.Children.Add(footer);
+            card.Child = outer;
+            return card;
+        }
+
+        private void RefreshSyncQrCard(StackPanel host)
+        {
+            host.Children.Clear();
+            var card = CreateSettingsCardContainer();
+
+            if ((string.IsNullOrWhiteSpace(_settings.SyncServerUrl) && string.IsNullOrWhiteSpace(_settings.SyncLocalServerUrl)) ||
+                string.IsNullOrWhiteSpace(_settings.SyncSecret))
+            {
+                card.Child = new TextBlock
+                {
+                    Text = "Укажите адрес сервера и секретный ключ выше, затем нажмите «Сохранить», чтобы получить QR-код привязки.",
+                    FontSize = 10,
+                    Foreground = UiBrushes.Get(136, 136, 152),
+                    TextWrapping = TextWrapping.Wrap
+                };
+                host.Children.Add(card);
+                return;
+            }
+
+            string qrJson = JsonSerializer.Serialize(new PairingQrPayload
+            {
+                ServerUrl = _settings.SyncServerUrl,
+                LocalServerUrl = _settings.SyncLocalServerUrl,
+                SyncSecret = _settings.SyncSecret,
+                Version = NiobeVersionText?.Text ?? "v1.4.0"
+            }, SyncJson.Options);
+
+            BitmapSource? qrBitmap = null;
+            try
+            {
+                using var generator = new QRCodeGenerator();
+                using var data = generator.CreateQrCode(qrJson, QRCodeGenerator.ECCLevel.M);
+                using var png = new PngByteQRCode(data);
+                byte[] bytes = png.GetGraphic(6);
+                qrBitmap = ClipboardHistoryService.DecodeBitmapFromBytes(bytes);
+            }
+            catch { }
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            if (qrBitmap != null)
+            {
+                var qrBorder = new Border
+                {
+                    Width = 98,
+                    Height = 98,
+                    CornerRadius = new CornerRadius(10),
+                    Background = Brushes.White,
+                    Padding = new Thickness(5),
+                    Margin = new Thickness(0, 0, 12, 0),
+                    Child = new Image { Source = qrBitmap, Stretch = Stretch.Uniform }
+                };
+                Grid.SetColumn(qrBorder, 0);
+                grid.Children.Add(qrBorder);
+            }
+
+            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(new TextBlock
+            {
+                Text = "QR-код привязки устройства",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = Brushes.White
+            });
+            right.Children.Add(new TextBlock
+            {
+                Text = "Отсканируйте на Android-смартфоне или на другом ПК во вкладке «QR-код», чтобы перенести настройки и ключ без ручного ввода.",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(136, 136, 152),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 8)
+            });
+
+            var copyBtn = CreateActionChipButton(
+                "Копировать конфиг",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(28, 30, 44),
+                Color.FromRgb(48, 52, 76));
+            copyBtn.HorizontalAlignment = HorizontalAlignment.Left;
+            copyBtn.Margin = new Thickness(0);
+            copyBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    Clipboard.SetText(qrJson);
+                    ShowTemporaryStatus("Конфиг синхронизации скопирован", 2.2);
+                }
+                catch { }
+            };
+            right.Children.Add(copyBtn);
+
+            Grid.SetColumn(right, 1);
+            grid.Children.Add(right);
+            card.Child = grid;
+            host.Children.Add(card);
+        }
+
+        private static TextBlock CreateFieldLabel(string text) => new()
+        {
+            Text = text,
+            FontSize = 9.5,
+            Foreground = UiBrushes.Get(136, 136, 152),
+            Margin = new Thickness(0, 0, 0, 3)
+        };
+
+        #endregion
 
         #endregion
     }

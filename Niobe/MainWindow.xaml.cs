@@ -24,6 +24,7 @@ namespace Niobe
         private readonly ClipboardHistoryService _clipboardService = new();
         private readonly NiobeSettingsService _settingsService = new();
         private readonly ScreenRecorderService _screenRecorder = new();
+        private readonly NiobeSyncService _syncService = new();
         private readonly List<PinnedScreenshotWindow> _pinnedScreenshots = new();
 
         private readonly DispatcherTimer _clockTimer = new();
@@ -64,6 +65,7 @@ namespace Niobe
         private bool _isInternalVolumeUpdate = true;
         private bool _suppressNextVKeyUp = false;
         private bool _isImagePreviewOpen = false;
+        private bool _isDraggingExternalFile = false;
         private bool _clipboardDirty = true;
         private bool _waveStaticApplied = false;
         private bool _shimmerStaticApplied = false;
@@ -108,6 +110,7 @@ namespace Niobe
         private IntPtr _keyboardHookId = IntPtr.Zero;
         private Win32.HookProc? _keyboardHookProc;
         private ClipboardImagePreviewWindow? _imagePreviewWindow;
+        private NotificationToastHostWindow? _toastHostWindow;
         private UIElement? _previewCaptureElement;
 
         private NiobeSettings _settings => _settingsService.Current;
@@ -187,7 +190,7 @@ namespace Niobe
             _collapseDebounceTimer.Tick += (s, e) =>
             {
                 _collapseDebounceTimer.Stop();
-                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen)
+                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile)
                 {
                     CollapseNiobe();
                 }
@@ -244,6 +247,7 @@ namespace Niobe
             EnsureTopmost();
             UpdateClock();
             SwitchTab(0);
+            InitializeSyncService();
 
             try
             {
@@ -433,6 +437,7 @@ namespace Niobe
             Dispatcher.Invoke(() =>
             {
                 PositionWindowOnSelectedMonitor();
+                _toastHostWindow?.SetMonitorIndex(_settings.MonitorIndex);
                 EnsureTopmost();
             });
         }
@@ -457,6 +462,7 @@ namespace Niobe
             _errorBannerTimer?.Stop();
 
             try { _imagePreviewWindow?.Close(); _imagePreviewWindow = null; } catch { }
+            try { _toastHostWindow?.Close(); _toastHostWindow = null; } catch { }
             foreach (var pin in _pinnedScreenshots.ToArray())
             {
                 try { pin.Close(); } catch { }
@@ -481,6 +487,7 @@ namespace Niobe
             _audioService.Dispose();
             _mediaService.Dispose();
             _clipboardService.Dispose();
+            _syncService.Dispose();
             HappVpnService.Instance.Dispose();
         }
     }
