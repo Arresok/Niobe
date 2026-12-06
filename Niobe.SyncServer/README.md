@@ -2,35 +2,49 @@
 
 Лёгкий сервер синхронизации для ноутбука на Linux: маршрутизирует зашифрованные уведомления, общий буфер обмена и передачу файлов (DropTray) между ПК, ноутбуком и Android.
 
-## Быстрый запуск через Docker (рекомендуется)
+## Запуск через .NET 9 SDK (без Docker)
 
+### 1. Установите `.NET 9 SDK`
+- **Ubuntu / Debian:**
+  ```bash
+  sudo apt update && sudo apt install -y dotnet-sdk-9.0
+  ```
+- **Fedora:** `sudo dnf install -y dotnet-sdk-9.0`
+- **Arch Linux:** `sudo pacman -S dotnet-sdk`
+- **Любой Linux (официальный скрипт Microsoft):**
+  ```bash
+  curl -fsSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 9.0
+  export PATH="$HOME/.dotnet:$PATH"
+  ```
+
+### 2. Скачайте ветку `server` и запустите
+
+**Разовый/ручной запуск в терминале:**
 ```bash
-cd Niobe.SyncServer
-docker compose up -d --build
-docker compose logs -f
+git clone -b server --single-branch https://github.com/Arresok/Niobe.git niobe-server
+cd niobe-server/Niobe.SyncServer
+./run.sh
 ```
+При первом запуске сервер автоматически сгенерирует `SyncSecret`, выведет его в консоль и сохранит в `data/server-config.json`.
 
-При первом запуске сервер сам сгенерирует `SyncSecret`, выведет его в лог и сохранит в `./data/server-config.json`.
+**Автозапуск в фоне (`systemd --user`, без `sudo`):**
+```bash
+./install-service.sh
+```
+Скрипт соберёт сервер в `~/niobe-sync/app`, создаст пользовательский сервис `niobe-sync.service`, сразу запустит его и выведет локальный IP и `SyncSecret`.
 
-## Запуск напрямую без Docker (`.NET 9 Runtime`)
-
-1. На ПК собери пакет под Linux:
-   ```powershell
-   dotnet publish c:\Niobe\Niobe.SyncServer\Niobe.SyncServer.csproj -c Release -r linux-x64 --self-contained false -o c:\Niobe\Niobe.SyncServer\dist-linux
-   ```
-2. Скопируй содержимое `dist-linux/` на ноутбук в `/opt/niobe-sync` и запусти:
-   ```bash
-   dotnet /opt/niobe-sync/Niobe.SyncServer.dll
-   ```
-3. Для автозапуска через `systemd` используй [niobe-sync.service](deploy/niobe-sync.service).
+---
 
 ## Подключение из дома и из интернета
 
-- **Дома по Wi-Fi:** укажи в поле «Локальный адрес» `http://<IP_ноутбука>:7890`.
-- **Из интернета без белого IP:** установи **Tailscale** на ноутбук, ПК и телефон и укажи адрес `http://<tailscale-ip-ноутбука>:7890` (или настрой Cloudflare Tunnel / Nginx + HTTPS/WSS).
+- **Дома по Wi-Fi:** укажите в Niobe («Настройки → Синхронизация») в поле *Локальный адрес* `http://<IP_ноутбука>:7890`.
+- **Из интернета без белого IP:** установите **Tailscale** на ноутбук, ПК и телефон и укажите *Адрес сервера* `http://<tailscale-ip-ноутбука>:7890` (или прокси через Nginx / Cloudflare Tunnel с HTTPS/WSS).
 
-## Проверка работы
+---
+
+## Альтернатива: запуск через Docker (необязательно)
 
 ```bash
-curl http://localhost:7890/health
+docker compose up -d --build
+docker compose logs -f
 ```

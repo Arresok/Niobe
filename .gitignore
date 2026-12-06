@@ -4,6 +4,7 @@
 **/dist/
 **/dist-portable/
 **/dist-linux/
+**/publish/
 Niobe.SyncServer/data/
 **/uploads/
 *.pdb
