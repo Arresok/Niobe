@@ -1,0 +1,31 @@
+#!/bin/sh
+COMMIT_MSG_FILE="$1"
+COMMIT_SOURCE="$2"
+
+# Skip merge/squash commits
+if [ "$COMMIT_SOURCE" = "merge" ] || [ "$COMMIT_SOURCE" = "squash" ]; then
+    exit 0
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+VERSION_FILE="$REPO_ROOT/VERSION"
+if [ ! -f "$VERSION_FILE" ]; then
+    exit 0
+fi
+
+VER="$(tr -d '\r\n ' < "$VERSION_FILE")"
+if [ -z "$VER" ]; then
+    exit 0
+fi
+
+FIRST_LINE="$(head -n 1 "$COMMIT_MSG_FILE")"
+case "$FIRST_LINE" in
+    \[v*|v[0-9]*)
+        exit 0
+        ;;
+esac
+
+TMP_FILE="${COMMIT_MSG_FILE}.ver.tmp"
+printf "[v%s] " "$VER" > "$TMP_FILE"
+cat "$COMMIT_MSG_FILE" >> "$TMP_FILE"
+mv "$TMP_FILE" "$COMMIT_MSG_FILE"

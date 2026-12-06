@@ -32,3 +32,18 @@ dotnet publish .\Niobe\Niobe.csproj -c Release -o .\Niobe\dist
 # Автономная сборка одним файлом (не требует .NET 9 Runtime на целевом ПК)
 dotnet publish .\Niobe\Niobe.csproj -p:PublishProfile=Portable-win-x64
 ```
+
+## Версионирование
+
+Единый источник версии — файл [VERSION](VERSION). При сборке версия автоматически подставляется в метаданные `Niobe.exe` и интерфейс программы (футер главного окна и заголовок настроек).
+
+- Активация автопрефикса `[vX.Y.Z]` для всех Git-коммитов:
+  ```powershell
+  git config core.hooksPath .githooks
+  ```
+- Повышение версии перед новым коммитом и релизом:
+  ```powershell
+  .\bump-version.ps1              # patch: 1.3.0 -> 1.3.1
+  .\bump-version.ps1 -Part minor  # minor: 1.3.0 -> 1.4.0
+  .\bump-version.ps1 -Set 2.0.0   # точная версия
+  ```

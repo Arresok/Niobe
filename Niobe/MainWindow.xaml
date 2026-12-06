@@ -975,7 +975,12 @@
                                         <TextBlock Text="&#xE713;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="НАСТРОЙКИ И КАСТОМИЗАЦИЯ" FontSize="12.5" FontWeight="Bold" Foreground="#FFFFFF"/>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="НАСТРОЙКИ И КАСТОМИЗАЦИЯ" FontSize="12.5" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                                            <Border Background="#181822" BorderBrush="#2A2A38" BorderThickness="1" CornerRadius="6" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
+                                                <TextBlock x:Name="SettingsVersionText" Text="v1.3.0" Foreground="#8EA2FF" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </StackPanel>
                                         <TextBlock Text="Изменения применяются мгновенно и сохраняются автоматически" FontSize="10.5" Foreground="#7E7E8E" Margin="0,1,0,0"/>
                                     </StackPanel>
                                 </StackPanel>

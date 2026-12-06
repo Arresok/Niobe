@@ -247,11 +247,23 @@ namespace Niobe
 
             try
             {
-                var ver = Assembly.GetExecutingAssembly().GetName().Version;
-                if (ver != null && NiobeVersionText != null)
+                var asm = Assembly.GetExecutingAssembly();
+                string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+                string verLabel;
+                if (!string.IsNullOrWhiteSpace(infoVer))
                 {
-                    NiobeVersionText.Text = $"v{ver.Major}.{ver.Minor}.{ver.Build}";
+                    int plusIdx = infoVer.IndexOf('+');
+                    if (plusIdx > 0) infoVer = infoVer.Substring(0, plusIdx);
+                    verLabel = infoVer.StartsWith("v", StringComparison.OrdinalIgnoreCase) ? infoVer : $"v{infoVer}";
                 }
+                else
+                {
+                    var ver = asm.GetName().Version;
+                    verLabel = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v1.3.0";
+                }
+
+                if (NiobeVersionText != null) NiobeVersionText.Text = verLabel;
+                if (SettingsVersionText != null) SettingsVersionText.Text = verLabel;
             }
             catch { }
 

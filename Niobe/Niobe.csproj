@@ -9,9 +9,13 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>Niobe</AssemblyName>
     <RootNamespace>Niobe</RootNamespace>
-    <Version>1.2.0</Version>
-    <AssemblyVersion>1.2.0.0</AssemblyVersion>
-    <FileVersion>1.2.0.0</FileVersion>
+    <NiobeVersion Condition="Exists('..\VERSION')">$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\..\VERSION').Trim())</NiobeVersion>
+    <NiobeVersion Condition="'$(NiobeVersion)' == ''">1.3.0</NiobeVersion>
+    <Version>$(NiobeVersion)</Version>
+    <AssemblyVersion>$(NiobeVersion).0</AssemblyVersion>
+    <FileVersion>$(NiobeVersion).0</FileVersion>
+    <InformationalVersion>$(NiobeVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
 
