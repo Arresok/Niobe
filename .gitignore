@@ -1,0 +1,10 @@
+﻿**/bin/
+**/obj/
+**/dist*/
+Niobe.SyncServer/data/
+**/uploads/
+*.pdb
+*.log
+.vs/
+.idea/
+.DS_Store
