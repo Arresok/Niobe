@@ -993,6 +993,8 @@ namespace Niobe
             VpnToggleCol.Width = new GridLength(compact ? 58 : 74);
             VpnToggleButton.Width = btnSize;
             VpnToggleButton.Height = btnSize;
+            VpnButtonGlowRing.Width = btnSize;
+            VpnButtonGlowRing.Height = btnSize;
             VpnButtonGlowRing.CornerRadius = new CornerRadius(btnSize / 2.0);
             VpnToggleText.FontSize = compact ? 10.5 : 12;
         }
