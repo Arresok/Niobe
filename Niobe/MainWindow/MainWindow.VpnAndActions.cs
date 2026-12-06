@@ -153,15 +153,44 @@ namespace Niobe
             }
         }
 
-        private static bool IsPowerToysForeground()
+        private static bool IsWindowsCaptureOverlayActive()
         {
+            if (ProcessHelper.HasProcess("ScreenClippingHost"))
+                return true;
+
             IntPtr fg = Win32.GetForegroundWindow();
             if (fg == IntPtr.Zero) return false;
             Win32.GetWindowThreadProcessId(fg, out uint pid);
             if (pid == 0) return false;
             string? procName = ProcessHelper.TryGetProcessNameById(pid);
-            return !string.IsNullOrEmpty(procName) &&
-                   procName.StartsWith("PowerToys", StringComparison.OrdinalIgnoreCase);
+            if (string.IsNullOrEmpty(procName)) return false;
+
+            if (string.Equals(procName, "ScreenClippingHost", StringComparison.OrdinalIgnoreCase) ||
+                procName.StartsWith("PowerToys", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (string.Equals(procName, "SnippingTool", StringComparison.OrdinalIgnoreCase) &&
+                Win32.GetWindowRect(fg, out Win32.RECT rect))
+            {
+                int width = rect.Width;
+                int height = rect.Height;
+                if (height >= 20 && height <= 180)
+                    return true;
+
+                foreach (var monitor in Win32.GetMonitors())
+                {
+                    if (monitor.Bounds.Width > 0 && monitor.Bounds.Height > 0 &&
+                        width >= monitor.Bounds.Width * 0.85 &&
+                        height >= monitor.Bounds.Height * 0.85)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private ScreenRecordOptions BuildRecordOptions(Int32Rect? region) =>
@@ -386,40 +415,35 @@ namespace Niobe
 
         private async void ActionScreenText_Click(object sender, RoutedEventArgs e)
         {
-            if (!string.Equals(_settings.CaptureProvider, "Windows", StringComparison.OrdinalIgnoreCase))
-            {
-                await LaunchNiobeCaptureAsync(CaptureOverlayMode.Ocr);
-                return;
-            }
-
             try
             {
                 BeginHideForScreenCapture();
-
-                string ptPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "PowerToys", "PowerToys.exe");
-
-                if (!ProcessHelper.HasProcess("PowerToys") && File.Exists(ptPath))
-                {
-                    Process.Start(new ProcessStartInfo(ptPath) { UseShellExecute = true });
-                    await Task.Delay(800);
-                }
-                else
-                {
-                    await Task.Delay(180);
-                }
+                await Task.Delay(180);
 
                 Win32.SimulateWinShiftKey(Win32.VK_T);
 
                 bool overlayOpened = false;
-                for (int i = 0; i < 20; i++)
+                for (int i = 0; i < 10; i++)
                 {
                     await Task.Delay(100);
-                    if (IsPowerToysForeground())
+                    if (IsWindowsCaptureOverlayActive())
                     {
                         overlayOpened = true;
                         break;
+                    }
+                }
+
+                if (!overlayOpened)
+                {
+                    Process.Start(new ProcessStartInfo("ms-screenclip:") { UseShellExecute = true });
+                    for (int i = 0; i < 20; i++)
+                    {
+                        await Task.Delay(100);
+                        if (IsWindowsCaptureOverlayActive())
+                        {
+                            overlayOpened = true;
+                            break;
+                        }
                     }
                 }
 
@@ -428,7 +452,7 @@ namespace Niobe
                     for (int i = 0; i < 400; i++)
                     {
                         await Task.Delay(150);
-                        if (!IsPowerToysForeground())
+                        if (!IsWindowsCaptureOverlayActive())
                             break;
                     }
                     await Task.Delay(120);
