@@ -318,6 +318,69 @@ namespace Niobe.Native
         [DllImport("user32.dll")]
         public static extern uint GetDpiForWindow(IntPtr hWnd);
 
+        [DllImport("user32.dll")]
+        public static extern IntPtr GetKeyboardLayout(uint idThread);
+
+        public static string GetForegroundKeyboardLayoutCode()
+        {
+            try
+            {
+                IntPtr fg = GetForegroundWindow();
+                uint tid = fg != IntPtr.Zero ? GetWindowThreadProcessId(fg, out _) : 0;
+                IntPtr hkl = GetKeyboardLayout(tid);
+                int langId = (int)(hkl.ToInt64() & 0xFFFF);
+                if (langId == 0) return "EN";
+                var culture = System.Globalization.CultureInfo.GetCultureInfo(langId);
+                string iso = culture.TwoLetterISOLanguageName;
+                return string.IsNullOrEmpty(iso) ? "EN" : iso.ToUpperInvariant();
+            }
+            catch
+            {
+                return "EN";
+            }
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct FILETIME
+        {
+            public uint dwLowDateTime;
+            public uint dwHighDateTime;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GetSystemTimes(out FILETIME lpIdleTime, out FILETIME lpKernelTime, out FILETIME lpUserTime);
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        public struct MEMORYSTATUSEX
+        {
+            public uint dwLength;
+            public uint dwMemoryLoad;
+            public ulong ullTotalPhys;
+            public ulong ullAvailPhys;
+            public ulong ullTotalPageFile;
+            public ulong ullAvailPageFile;
+            public ulong ullTotalVirtual;
+            public ulong ullAvailVirtual;
+            public ulong ullAvailExtendedVirtual;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool GlobalMemoryStatusEx(ref MEMORYSTATUSEX lpBuffer);
+
+        public static int GetMemoryLoadPercent()
+        {
+            try
+            {
+                var mem = new MEMORYSTATUSEX { dwLength = (uint)Marshal.SizeOf<MEMORYSTATUSEX>() };
+                if (GlobalMemoryStatusEx(ref mem))
+                    return (int)Math.Clamp(mem.dwMemoryLoad, 0u, 100u);
+            }
+            catch { }
+            return 0;
+        }
+
         public static void SetActivatable(IntPtr hWnd, bool activatable)
         {
             if (hWnd == IntPtr.Zero) return;

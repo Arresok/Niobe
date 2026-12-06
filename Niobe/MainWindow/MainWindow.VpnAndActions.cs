@@ -711,6 +711,11 @@ namespace Niobe
                 VpnStatusText.Text = "HAPP";
                 VpnStatusText.Foreground = UiBrushes.Get(0x6E, 0x6E, 0x78);
             }
+
+            if (string.Equals(_settings.CompactIndicatorMode, "Vpn", StringComparison.OrdinalIgnoreCase))
+            {
+                UpdateCompactIndicator(force: true);
+            }
         }
 
         private void UpdateVpnServersUI(List<HappServerProfile> servers)

@@ -367,11 +367,26 @@ namespace Niobe
 
         #region Hover, Morphing & Watchdogs
 
+        private double GetIndicatorSlotWidth() => _settings.CompactIndicatorMode switch
+        {
+            "Keyboard" => 52,
+            "Vpn" => 54,
+            "System" => 88,
+            _ => 0
+        };
+
+        private double CalculateFullscreenWidth()
+        {
+            double w = 74 + GetIndicatorSlotWidth();
+            if (_isRecording) w += 72;
+            return w;
+        }
+
         private double CalculateCompactWidth()
         {
             double targetWidth = COMPACT_WIDTH;
             if (_hasTrackCover && _settings.ShowCompactCover) targetWidth += 32;
-            if (_hasVoiceChip) targetWidth += 62;
+            targetWidth += GetIndicatorSlotWidth();
             if (_isRecording) targetWidth += 76;
             if (!_settings.ShowCompactWave) targetWidth -= 62;
             if (!_settings.ShowCompactStatus) targetWidth -= 58;
@@ -385,7 +400,7 @@ namespace Niobe
             if (_isExpanded) return;
             if (_isFullscreenMode && _settings.FullscreenMode == "Mini")
             {
-                PillBorder.Width = _isRecording ? FULLSCREEN_WIDTH + 72 : FULLSCREEN_WIDTH;
+                PillBorder.Width = CalculateFullscreenWidth();
                 return;
             }
 
@@ -469,7 +484,7 @@ namespace Niobe
             var duration = TimeSpan.FromMilliseconds(300);
 
             bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
-            double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : (isFsMini ? FULLSCREEN_WIDTH : COMPACT_WIDTH);
+            double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : (isFsMini ? CalculateFullscreenWidth() : COMPACT_WIDTH);
             double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : (isFsMini ? FULLSCREEN_HEIGHT : COMPACT_HEIGHT);
             var widthAnim = new DoubleAnimation(startWidth, _settings.ExpandedWidth, duration) { EasingFunction = FluidEaseOut };
             var heightAnim = new DoubleAnimation(startHeight, _settings.ExpandedHeight, duration) { EasingFunction = FluidEaseOut };
@@ -562,17 +577,13 @@ namespace Niobe
                 ClockText.FontSize = 12;
             }
 
-            if (VoiceIndicatorChip != null)
+            if (CompactIndicatorChip != null)
             {
-                VoiceIndicatorChip.Visibility = Visibility.Visible;
-                VoiceIndicatorChip.Height = 20;
-                VoiceIndicatorChip.Margin = new Thickness(0, 0, 6, 0);
-
-                if (!_hasVoiceChip)
-                {
-                    _lastStandbyMicMuted = null;
-                    UpdateStandbyMicState();
-                }
+                bool showInd = !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase);
+                CompactIndicatorChip.Visibility = showInd ? Visibility.Visible : Visibility.Collapsed;
+                CompactIndicatorChip.Height = 20;
+                CompactIndicatorChip.Margin = new Thickness(0, 0, 6, 0);
+                if (showInd) UpdateCompactIndicator(force: true);
             }
 
             PillBorder.CornerRadius = new CornerRadius(0, 0, 12, 12);
@@ -581,7 +592,7 @@ namespace Niobe
 
             if (animate)
             {
-                double targetFsWidth = _isRecording ? FULLSCREEN_WIDTH + 72 : FULLSCREEN_WIDTH;
+                double targetFsWidth = CalculateFullscreenWidth();
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetFsWidth;
                 double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : FULLSCREEN_HEIGHT;
 
@@ -590,7 +601,7 @@ namespace Niobe
             }
             else
             {
-                PillBorder.Width = _isRecording ? FULLSCREEN_WIDTH + 72 : FULLSCREEN_WIDTH;
+                PillBorder.Width = CalculateFullscreenWidth();
                 PillBorder.Height = FULLSCREEN_HEIGHT;
             }
         }
@@ -625,11 +636,13 @@ namespace Niobe
                 ClockText.FontSize = 13;
             }
 
-            if (VoiceIndicatorChip != null)
+            if (CompactIndicatorChip != null)
             {
-                VoiceIndicatorChip.Height = 24;
-                VoiceIndicatorChip.Margin = new Thickness(0, 0, 8, 0);
-                VoiceIndicatorChip.Visibility = _hasVoiceChip ? Visibility.Visible : Visibility.Collapsed;
+                bool showInd = !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase);
+                CompactIndicatorChip.Height = 24;
+                CompactIndicatorChip.Margin = new Thickness(0, 0, 8, 0);
+                CompactIndicatorChip.Visibility = showInd ? Visibility.Visible : Visibility.Collapsed;
+                if (showInd) UpdateCompactIndicator(force: true);
             }
 
             if (animate)
@@ -682,61 +695,151 @@ namespace Niobe
                     }
                 }
             }
-            else if (_isFullscreenMode && _settings.FullscreenMode == "Mini" && !_isExpanded && !_hasVoiceChip)
+            else if (!_isExpanded && Visibility == Visibility.Visible &&
+                     !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase))
             {
-                UpdateStandbyMicState();
+                UpdateCompactIndicator();
             }
         }
 
-        private void UpdateStandbyMicState()
+        private int SampleCpuLoadPercent(bool forceSample)
         {
-            if (VoiceIndicatorChip == null) return;
-            bool isMuted = VoiceAppService.IsSystemMicMuted();
-            if (_lastStandbyMicMuted == isMuted) return;
-            _lastStandbyMicMuted = isMuted;
+            if (!forceSample && (_telemetryTickCounter % 3 != 0))
+                return _lastCpuPercent;
 
-            if (isMuted)
+            try
             {
-                var mutedRed = Color.FromRgb(255, 59, 48);
-                var mutedRedBrush = UiBrushes.Get(mutedRed);
-                VoiceStatusDot.Fill = mutedRedBrush;
-                VoiceDotGlow.Color = mutedRed;
-                VoiceDotGlow.Opacity = 0.85;
+                if (Win32.GetSystemTimes(out var ftIdle, out var ftKernel, out var ftUser))
+                {
+                    ulong idle = ((ulong)ftIdle.dwHighDateTime << 32) | ftIdle.dwLowDateTime;
+                    ulong kernel = ((ulong)ftKernel.dwHighDateTime << 32) | ftKernel.dwLowDateTime;
+                    ulong user = ((ulong)ftUser.dwHighDateTime << 32) | ftUser.dwLowDateTime;
 
-                var mutedGray = UiBrushes.Get(142, 142, 147);
-                VoiceMicBody.Background = mutedGray;
-                VoiceMicArc.Stroke = mutedGray;
-                VoiceMicStem.Fill = mutedGray;
-                VoiceMicBase.Fill = mutedGray;
-                VoiceMicSlash.Visibility = Visibility.Visible;
+                    if (_prevCpuKernel != 0 || _prevCpuUser != 0)
+                    {
+                        ulong dIdle = idle - _prevCpuIdle;
+                        ulong dKernel = kernel - _prevCpuKernel;
+                        ulong dUser = user - _prevCpuUser;
+                        ulong total = dKernel + dUser;
+                        if (total > 0 && dIdle <= total)
+                        {
+                            _lastCpuPercent = (int)Math.Clamp(Math.Round(((total - dIdle) * 100.0) / total), 0, 100);
+                        }
+                    }
 
-                VoiceIndicatorChip.Background = UiBrushes.Get(24, 13, 14);
-                VoiceIndicatorChip.BorderBrush = UiBrushes.Get(64, 27, 27);
-                VoiceIndicatorChip.ToolTip = "Микрофон отключён (Muted)";
-
-                VoiceAppLabel.Text = "MIC";
-                VoiceAppLabel.Foreground = mutedRedBrush;
+                    _prevCpuIdle = idle;
+                    _prevCpuKernel = kernel;
+                    _prevCpuUser = user;
+                }
             }
-            else
+            catch { }
+            return _lastCpuPercent;
+        }
+
+        private void UpdateCompactIndicator(bool force = false)
+        {
+            if (CompactIndicatorChip == null || CompactIndicatorText == null) return;
+
+            string mode = _settings.CompactIndicatorMode ?? "Keyboard";
+            if (string.Equals(mode, "Off", StringComparison.OrdinalIgnoreCase))
             {
-                var activeGreen = Color.FromRgb(48, 209, 88);
-                VoiceStatusDot.Fill = UiBrushes.Get(activeGreen);
-                VoiceDotGlow.Color = activeGreen;
-                VoiceDotGlow.Opacity = 0.85;
-
-                VoiceMicBody.Background = Brushes.White;
-                VoiceMicArc.Stroke = Brushes.White;
-                VoiceMicStem.Fill = Brushes.White;
-                VoiceMicBase.Fill = Brushes.White;
-                VoiceMicSlash.Visibility = Visibility.Collapsed;
-
-                VoiceIndicatorChip.Background = UiBrushes.Get(15, 20, 16);
-                VoiceIndicatorChip.BorderBrush = UiBrushes.Get(28, 51, 34);
-                VoiceIndicatorChip.ToolTip = "Микрофон активен";
-
-                VoiceAppLabel.Text = "MIC";
-                VoiceAppLabel.Foreground = UiBrushes.Get(140, 140, 150);
+                if (CompactIndicatorChip.Visibility != Visibility.Collapsed)
+                    CompactIndicatorChip.Visibility = Visibility.Collapsed;
+                _lastIndicatorSignature = "Off";
+                return;
             }
+
+            if (CompactIndicatorChip.Visibility != Visibility.Visible)
+                CompactIndicatorChip.Visibility = Visibility.Visible;
+
+            if (string.Equals(mode, "Vpn", StringComparison.OrdinalIgnoreCase))
+            {
+                bool connected = HappVpnService.Instance.IsConnected;
+                string code = "VPN";
+                string serverName = "HAPP VPN";
+                var sel = HappVpnService.Instance.SelectedServer;
+                if (connected && sel != null)
+                {
+                    string norm = NormalizeFlagCode(sel.Flag);
+                    if (!string.IsNullOrEmpty(norm) && norm != "VP") code = norm;
+                    serverName = sel.Name;
+                }
+
+                string sig = $"Vpn:{connected}:{code}:{serverName}";
+                if (!force && sig == _lastIndicatorSignature) return;
+                _lastIndicatorSignature = sig;
+
+                CompactIndicatorIcon.Visibility = Visibility.Collapsed;
+                CompactIndicatorDot.Visibility = Visibility.Visible;
+
+                if (connected)
+                {
+                    var green = Color.FromRgb(48, 209, 88);
+                    CompactIndicatorDot.Fill = UiBrushes.Get(green);
+                    CompactIndicatorDotGlow.Color = green;
+                    CompactIndicatorDotGlow.Opacity = 0.85;
+                    CompactIndicatorChip.Background = UiBrushes.Get(16, 32, 22);
+                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(34, 72, 48);
+                    CompactIndicatorText.Foreground = UiBrushes.Get(48, 209, 88);
+                    CompactIndicatorText.Text = code;
+                    CompactIndicatorChip.ToolTip = $"HAPP VPN активен ({serverName})";
+                }
+                else
+                {
+                    var muted = Color.FromRgb(110, 110, 124);
+                    CompactIndicatorDot.Fill = UiBrushes.Get(muted);
+                    CompactIndicatorDotGlow.Opacity = 0.0;
+                    CompactIndicatorChip.Background = UiBrushes.Get(20, 20, 24);
+                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(40, 40, 52);
+                    CompactIndicatorText.Foreground = UiBrushes.Get(160, 160, 174);
+                    CompactIndicatorText.Text = "VPN";
+                    CompactIndicatorChip.ToolTip = "HAPP VPN отключён";
+                }
+                return;
+            }
+
+            if (string.Equals(mode, "System", StringComparison.OrdinalIgnoreCase))
+            {
+                _telemetryTickCounter++;
+                int cpu = SampleCpuLoadPercent(force);
+                int ram = Win32.GetMemoryLoadPercent();
+                int peak = Math.Max(cpu, ram);
+
+                string sig = $"Sys:{cpu}:{ram}";
+                if (!force && sig == _lastIndicatorSignature) return;
+                _lastIndicatorSignature = sig;
+
+                CompactIndicatorIcon.Visibility = Visibility.Collapsed;
+                CompactIndicatorDot.Visibility = Visibility.Visible;
+
+                Color dotCol = peak >= 85
+                    ? Color.FromRgb(255, 69, 58)
+                    : (peak >= 60 ? Color.FromRgb(255, 159, 10) : Color.FromRgb(48, 209, 88));
+                CompactIndicatorDot.Fill = UiBrushes.Get(dotCol);
+                CompactIndicatorDotGlow.Color = dotCol;
+                CompactIndicatorDotGlow.Opacity = 0.75;
+                CompactIndicatorChip.Background = UiBrushes.Get(18, 20, 26);
+                CompactIndicatorChip.BorderBrush = UiBrushes.Get(38, 42, 56);
+                CompactIndicatorText.Foreground = UiBrushes.Get(226, 226, 238);
+                CompactIndicatorText.Text = $"{cpu}%·{ram}%";
+                CompactIndicatorChip.ToolTip = $"Процессор: {cpu}% · Память: {ram}%";
+                return;
+            }
+
+            // Default: Keyboard layout (RU / EN / etc.)
+            string lang = Win32.GetForegroundKeyboardLayoutCode();
+            string kbSig = $"Kb:{lang}:{_userAccentColor}";
+            if (!force && kbSig == _lastIndicatorSignature) return;
+            _lastIndicatorSignature = kbSig;
+
+            CompactIndicatorDot.Visibility = Visibility.Collapsed;
+            CompactIndicatorIcon.Visibility = Visibility.Visible;
+            CompactIndicatorIcon.Foreground = UiBrushes.Get(_userAccentColor);
+            CompactIndicatorChip.Background = UiBrushes.Get(20, 21, 32);
+            CompactIndicatorChip.BorderBrush = UiBrushes.Get(42, 45, 68);
+            CompactIndicatorText.Text = lang;
+            CompactIndicatorText.Foreground = lang == "RU" ? UiBrushes.Get(_userAccentColor) : UiBrushes.Get(232, 232, 244);
+            CompactIndicatorChip.ToolTip = $"Раскладка клавиатуры: {lang}";
         }
 
         private bool CheckIsForegroundFullscreen()

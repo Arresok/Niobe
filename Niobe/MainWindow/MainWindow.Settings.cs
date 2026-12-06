@@ -103,6 +103,7 @@ namespace Niobe
 
             ApplyWindowAndPanelDimensions();
             ApplyMainLayoutToUI();
+            UpdateCompactIndicator(force: true);
 
             if (!_isHiddenForCapture && _isFullscreenMode && !_isExpanded)
             {
@@ -295,6 +296,18 @@ namespace Niobe
                         "Статус воспроизведения", "Зелёный индикатор и плашка Play / Pause справа",
                         _settings.ShowCompactStatus,
                         val => { _settings.ShowCompactStatus = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Мини-индикатор у часов",
+                        "Что отображать рядом с часами в пилюле и мини-режиме",
+                        new[]
+                        {
+                            ("Раскладка", "Keyboard"),
+                            ("VPN", "Vpn"),
+                            ("CPU/RAM", "System"),
+                            ("Выкл", "Off")
+                        },
+                        _settings.CompactIndicatorMode,
+                        val => { _settings.CompactIndicatorMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Отступ от верхнего края",

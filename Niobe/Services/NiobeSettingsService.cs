@@ -28,6 +28,7 @@ namespace Niobe.Services
         public bool ShowCompactWave { get; set; } = true;
         public bool ShowCompactCover { get; set; } = true;
         public bool ShowCompactStatus { get; set; } = true;
+        public string CompactIndicatorMode { get; set; } = "Keyboard";
         public double TopOffset { get; set; } = 8.0;
         public string WaveStyle { get; set; } = "Rainbow";
         public bool AdaptivePlayerGlow { get; set; } = true;
@@ -313,6 +314,12 @@ namespace Niobe.Services
             s.RecordFps = s.RecordFps <= 30 ? 30 : 60;
             s.RecordMicGain = Math.Clamp(s.RecordMicGain, 0.5, 2.0);
             if (s.MonitorIndex < 0) s.MonitorIndex = 0;
+
+            s.CompactIndicatorMode = s.CompactIndicatorMode switch
+            {
+                "Keyboard" or "Vpn" or "System" or "Off" => s.CompactIndicatorMode,
+                _ => "Keyboard"
+            };
 
             s.ExpandedWidth = Math.Clamp(Math.Round(s.ExpandedWidth), 640.0, 900.0);
             s.ExpandedHeight = Math.Clamp(Math.Round(s.ExpandedHeight), 360.0, 540.0);

@@ -20,7 +20,6 @@ namespace Niobe
     public partial class MainWindow : Window
     {
         private readonly SystemMediaService _mediaService = new();
-        private readonly VoiceAppService _voiceService = new();
         private readonly SystemAudioService _audioService = new();
         private readonly ClipboardHistoryService _clipboardService = new();
         private readonly NiobeSettingsService _settingsService = new();
@@ -56,7 +55,6 @@ namespace Niobe
         private bool _isPinned = false;
         private bool _isToastActive = false;
         private bool _hasTrackCover = false;
-        private bool _hasVoiceChip = false;
         private bool _isSnippingActive = false;
         private bool _isHiddenForCapture = false;
         private bool _isFolderDialogOpen = false;
@@ -71,7 +69,12 @@ namespace Niobe
         private bool _shimmerStaticApplied = false;
         private double _lastRenderTime = -1;
         private string _lastClockText = "";
-        private bool? _lastStandbyMicMuted = null;
+        private ulong _prevCpuIdle;
+        private ulong _prevCpuKernel;
+        private ulong _prevCpuUser;
+        private int _lastCpuPercent;
+        private int _telemetryTickCounter;
+        private string _lastIndicatorSignature = "";
 
         private IntPtr _lastSnipFgHwnd = IntPtr.Zero;
         private uint _lastSnipFgPid = 0;
@@ -93,7 +96,6 @@ namespace Niobe
         private const double COMPACT_HEIGHT = 46;
         private const double EXPANDED_WIDTH = 710;
         private const double EXPANDED_HEIGHT = 398;
-        private const double FULLSCREEN_WIDTH = 132;
         private const double FULLSCREEN_HEIGHT = 28;
 
         private AudioSourceInfo _currentSource = AudioSourceInfo.FromAppIdOrProcess("");
@@ -237,6 +239,7 @@ namespace Niobe
         {
             PositionWindowOnSelectedMonitor();
             ApplySettingsToUI();
+            UpdateCompactIndicator(force: true);
 
             EnsureTopmost();
             UpdateClock();
@@ -299,9 +302,6 @@ namespace Niobe
             CompositionTarget.Rendering += OnCompositionRendering;
 
             _ = InitializeMediaServiceAsync();
-
-            _voiceService.VoiceStateChanged += VoiceService_VoiceStateChanged;
-            _voiceService.Start();
 
             HappVpnService.Instance.VpnStateChanged += (connected, server) => Dispatcher.Invoke(() => UpdateVpnUI(connected, server));
             HappVpnService.Instance.ServersUpdated += (servers) => Dispatcher.Invoke(() => UpdateVpnServersUI(servers));
@@ -468,7 +468,6 @@ namespace Niobe
             _screenRecorder.Dispose();
             _audioService.Dispose();
             _mediaService.Dispose();
-            _voiceService.Dispose();
             _clipboardService.Dispose();
             HappVpnService.Instance.Dispose();
         }

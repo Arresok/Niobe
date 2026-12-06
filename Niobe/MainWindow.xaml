@@ -36,44 +36,24 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
 
-                    <!-- Left: Voice Mic Indicator + Time + Song Icon + Waveform Visualizer -->
+                    <!-- Left: Compact Indicator + Recording + Time + Song Icon + Waveform Visualizer -->
                     <StackPanel x:Name="CompactLeftStack" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- 1. Voice App Mic Status Chip (Discord / TeamSpeak) -->
-                        <Border x:Name="VoiceIndicatorChip" 
-                                Background="#101014" BorderBrush="#252530" BorderThickness="1" 
-                                CornerRadius="12" Height="24" Padding="7,0" Margin="0,0,8,0" 
+                        <!-- 1. Configurable Compact Indicator Chip (Keyboard / VPN / System / Off) -->
+                        <Border x:Name="CompactIndicatorChip"
+                                Background="#141520" BorderBrush="#2A2D44" BorderThickness="1"
+                                CornerRadius="10" Height="22" Padding="7,0" Margin="0,0,7,0"
                                 VerticalAlignment="Center" Visibility="Collapsed"
-                                SnapsToDevicePixels="True" ToolTip="Микрофон">
+                                SnapsToDevicePixels="True">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <!-- Glowing Status Dot -->
-                                <Ellipse x:Name="VoiceStatusDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,5,0">
+                                <Ellipse x:Name="CompactIndicatorDot" Width="5.5" Height="5.5" Fill="#30D158" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed">
                                     <Ellipse.Effect>
-                                        <DropShadowEffect x:Name="VoiceDotGlow" Color="#30D158" BlurRadius="6" ShadowDepth="0" Opacity="0.85"/>
+                                        <DropShadowEffect x:Name="CompactIndicatorDotGlow" Color="#30D158" BlurRadius="5" ShadowDepth="0" Opacity="0.8"/>
                                     </Ellipse.Effect>
                                 </Ellipse>
-
-                                <!-- Vector Microphone Icon (Sharp, Clean, No Emoji Glitches) -->
-                                <Grid Width="11" Height="13" Margin="0,0,4,0" VerticalAlignment="Center">
-                                    <!-- Mic Capsule Body -->
-                                    <Border Width="5" Height="7" CornerRadius="2.5" VerticalAlignment="Top" 
-                                            Background="#FFFFFF" x:Name="VoiceMicBody"/>
-                                    <!-- Mic Arc Stand -->
-                                    <Path x:Name="VoiceMicArc" Data="M0,0 C0,2.6 1.8,4.5 4,4.5 C6.2,4.5 8,2.6 8,0" 
-                                          Stroke="#FFFFFF" StrokeThickness="1.2" 
-                                          Width="8" Height="5" Margin="0,3,0,0" VerticalAlignment="Top" HorizontalAlignment="Center"/>
-                                    <!-- Mic Vertical Post & Base -->
-                                    <Rectangle x:Name="VoiceMicStem" Width="1.2" Height="3.2" Fill="#FFFFFF" 
-                                               HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1"/>
-                                    <Rectangle x:Name="VoiceMicBase" Width="6" Height="1.2" Fill="#FFFFFF" 
-                                               HorizontalAlignment="Center" VerticalAlignment="Bottom"/>
-                                    <!-- Mute Diagonal Slash (Shown only when muted) -->
-                                    <Line x:Name="VoiceMicSlash" X1="0" Y1="12" X2="11" Y2="1" 
-                                          Stroke="#FF453A" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" 
-                                          Visibility="Collapsed"/>
-                                </Grid>
-
-                                <!-- Voice App Badge ("DC" / "TS") -->
-                                <TextBlock x:Name="VoiceAppLabel" Text="DC" FontSize="9.5" FontWeight="Bold" Foreground="#8EA2FF" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="CompactIndicatorIcon" Text="&#xE765;" FontFamily="{StaticResource FluentIconFont}"
+                                           FontSize="10.5" Foreground="#8EA2FF" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="CompactIndicatorText" Text="RU" FontSize="10" FontWeight="Bold"
+                                           Foreground="#E8E8F4" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Border>
 
@@ -822,17 +802,8 @@
                                         </Border>
                                     </StackPanel>
 
-                                    <!-- Right: Status or Live Voice Mic Chip -->
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <Border x:Name="ExpandedVoiceChip" Background="#14141A" BorderBrush="#262632" BorderThickness="1" 
-                                                CornerRadius="6" Padding="6,2" Margin="0,0,8,0" Visibility="Collapsed">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <Ellipse x:Name="ExpandedVoiceDot" Width="6" Height="6" Fill="#30D158" Margin="0,0,5,0"/>
-                                                <TextBlock x:Name="ExpandedVoiceText" Text="DC: Вкл" FontSize="9.5" FontWeight="SemiBold" Foreground="#30D158"/>
-                                            </StackPanel>
-                                        </Border>
-                                        <TextBlock Text="Активна" Foreground="#555558" FontSize="10" VerticalAlignment="Center"/>
-                                    </StackPanel>
+                                    <!-- Right: Status -->
+                                    <TextBlock Grid.Column="2" Text="Активна" Foreground="#555558" FontSize="10" VerticalAlignment="Center"/>
                                 </Grid>
                             </Border>
                         </Grid>
