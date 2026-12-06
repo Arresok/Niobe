@@ -1039,6 +1039,8 @@ namespace Niobe
                     rowDefs[r]!.Height = r < totalRows ? new GridLength(1.0, GridUnitType.Star) : new GridLength(0);
                 }
             }
+            if (TileGap0 != null) TileGap0.Height = totalRows >= 2 ? new GridLength(6) : new GridLength(0);
+            if (TileGap1 != null) TileGap1.Height = totalRows >= 3 ? new GridLength(6) : new GridLength(0);
 
             for (int i = 0; i < count; i++)
             {
@@ -1051,15 +1053,13 @@ namespace Niobe
                 btn.MinHeight = (QuickTilesGrid != null && QuickTilesGrid.ActualHeight > 0 && QuickTilesGrid.ActualHeight < 110) ? 25 : 28;
                 btn.MaxHeight = _settings.QuickTileHeight;
 
-                Grid.SetRow(btn, row);
+                Grid.SetRow(btn, row * 2);
                 Grid.SetColumn(btn, col);
                 Grid.SetColumnSpan(btn, isLastOdd ? 2 : 1);
 
                 double left = col == 0 ? 0 : 3;
                 double right = (col == 1 || isLastOdd) ? 0 : 3;
-                double top = row == 0 ? 0 : 3;
-                double bottom = (row == totalRows - 1) ? 0 : 3;
-                btn.Margin = new Thickness(left, top, right, bottom);
+                btn.Margin = new Thickness(left, 0, right, 0);
             }
         }
 

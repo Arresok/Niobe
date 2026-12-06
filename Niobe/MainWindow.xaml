@@ -603,7 +603,9 @@
                                 <Grid x:Name="QuickTilesGrid" Grid.Row="0" ClipToBounds="True" SizeChanged="QuickTilesGrid_SizeChanged">
                                     <Grid.RowDefinitions>
                                         <RowDefinition x:Name="TileRow0" Height="*"/>
+                                        <RowDefinition x:Name="TileGap0" Height="6"/>
                                         <RowDefinition x:Name="TileRow1" Height="*"/>
+                                        <RowDefinition x:Name="TileGap1" Height="6"/>
                                         <RowDefinition x:Name="TileRow2" Height="*"/>
                                     </Grid.RowDefinitions>
                                     <Grid.ColumnDefinitions>
@@ -612,7 +614,7 @@
                                     </Grid.ColumnDefinitions>
 
                                     <!-- Row 0: Область | Весь экран -->
-                                    <Button x:Name="TileCropBtn" Grid.Row="0" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,3" Click="ActionCropArea_Click">
+                                    <Button x:Name="TileCropBtn" Grid.Row="0" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,0" Click="ActionCropArea_Click">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -623,7 +625,7 @@
                                         </Grid>
                                     </Button>
 
-                                    <Button x:Name="TileFullScreenBtn" Grid.Row="0" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,3" Click="ActionFullScreen_Click">
+                                    <Button x:Name="TileFullScreenBtn" Grid.Row="0" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,0" Click="ActionFullScreen_Click">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -635,7 +637,7 @@
                                     </Button>
 
                                     <!-- Row 1: Текст с экрана | QR-код -->
-                                    <Button x:Name="TileOcrBtn" Grid.Row="1" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,3" Click="ActionScreenText_Click">
+                                    <Button x:Name="TileOcrBtn" Grid.Row="2" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,0" Click="ActionScreenText_Click">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -646,7 +648,7 @@
                                         </Grid>
                                     </Button>
 
-                                    <Button x:Name="TileQrBtn" Grid.Row="1" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,3" Click="ActionQrCode_Click">
+                                    <Button x:Name="TileQrBtn" Grid.Row="2" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,0" Click="ActionQrCode_Click">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -658,7 +660,7 @@
                                     </Button>
 
                                     <!-- Row 2: Запись экрана | Команда -->
-                                    <Button x:Name="RecordTileButton" Grid.Row="2" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,3,3,0" Click="ActionScreenRecord_Click" ToolTip="Запись экрана или области (FFmpeg GPU)">
+                                    <Button x:Name="RecordTileButton" Grid.Row="4" Grid.Column="0" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="0,0,3,0" Click="ActionScreenRecord_Click" ToolTip="Запись экрана или области (FFmpeg GPU)">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -669,7 +671,7 @@
                                         </Grid>
                                     </Button>
 
-                                    <Button x:Name="TileCommandBtn" Grid.Row="2" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,3,0,0" Click="ActionCommand_Click">
+                                    <Button x:Name="TileCommandBtn" Grid.Row="4" Grid.Column="1" MinHeight="26" VerticalAlignment="Stretch" Style="{StaticResource ModernTileButtonStyle}" Margin="3,0,0,0" Click="ActionCommand_Click">
                                         <Grid VerticalAlignment="Center">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
