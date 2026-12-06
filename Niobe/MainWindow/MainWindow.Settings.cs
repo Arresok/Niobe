@@ -24,6 +24,7 @@ namespace Niobe
 
         private Action? _refreshBlockPreviewVisuals;
         private bool _syncingLayoutSliders;
+        private bool _suppressSyncUnloadPersist;
         private Border? _syncLiveDot;
         private TextBlock? _syncLiveStatusText;
         private TextBlock? _syncLiveUrlText;
@@ -207,17 +208,25 @@ namespace Niobe
         private void SettingsReset_Click(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            _settingsService.ResetToDefaults();
-            _clipboardService.SetMaxEntries(_settings.ClipboardHistoryLimit);
-            HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
-            ApplySyncSettingsAndReconnect();
-            ApplySettingsToUI();
-            if (_isExpanded && _activeTabIndex == 1)
-                RenderClipboardHistory();
-            else
-                _clipboardDirty = true;
-            RenderSettingsCategory(_activeSettingsCategory);
-            ShowTemporaryStatus("Настройки сброшены по умолчанию", 2.5);
+            _suppressSyncUnloadPersist = true;
+            try
+            {
+                _settingsService.ResetToDefaults();
+                _clipboardService.SetMaxEntries(_settings.ClipboardHistoryLimit);
+                HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                ApplySyncSettingsAndReconnect();
+                ApplySettingsToUI();
+                if (_isExpanded && _activeTabIndex == 1)
+                    RenderClipboardHistory();
+                else
+                    _clipboardDirty = true;
+                RenderSettingsCategory(_activeSettingsCategory);
+                ShowTemporaryStatus("Настройки сброшены по умолчанию", 2.5);
+            }
+            finally
+            {
+                _suppressSyncUnloadPersist = false;
+            }
         }
 
         private void UpdateSettingsNavVisuals()
@@ -3290,6 +3299,56 @@ namespace Niobe
             Grid.SetColumn(secretBox, 0);
             secretGrid.Children.Add(secretBox);
 
+            var syncSaveDebounce = new System.Windows.Threading.DispatcherTimer
+            {
+                Interval = TimeSpan.FromMilliseconds(220)
+            };
+
+            void PersistSyncInputs(bool saveImmediately, bool refreshQr)
+            {
+                _settings.SyncDeviceName = string.IsNullOrWhiteSpace(nameBox.Text) ? Environment.MachineName : nameBox.Text.Trim();
+                _settings.SyncServerUrl = urlBox.Text.Trim().TrimEnd('/');
+                _settings.SyncLocalServerUrl = localUrlBox.Text.Trim().TrimEnd('/');
+                _settings.SyncSecret = secretBox.Text.Trim();
+
+                if (saveImmediately)
+                {
+                    syncSaveDebounce.Stop();
+                    _settingsService.Save();
+                    if (refreshQr)
+                    {
+                        onConfigUpdated();
+                    }
+                }
+                else
+                {
+                    syncSaveDebounce.Stop();
+                    syncSaveDebounce.Start();
+                }
+            }
+
+            syncSaveDebounce.Tick += (s, e) =>
+            {
+                syncSaveDebounce.Stop();
+                _settingsService.Save();
+                onConfigUpdated();
+            };
+
+            foreach (var box in new[] { nameBox, urlBox, localUrlBox, secretBox })
+            {
+                box.TextChanged += (s, e) => PersistSyncInputs(saveImmediately: false, refreshQr: false);
+                box.LostFocus += (s, e) => PersistSyncInputs(saveImmediately: true, refreshQr: true);
+            }
+
+            card.Unloaded += (s, e) =>
+            {
+                syncSaveDebounce.Stop();
+                if (!_suppressSyncUnloadPersist)
+                {
+                    PersistSyncInputs(saveImmediately: true, refreshQr: false);
+                }
+            };
+
             var genBtn = CreateActionChipButton(
                 "Новый ключ",
                 Color.FromRgb(200, 200, 214),
@@ -3301,6 +3360,7 @@ namespace Niobe
             {
                 e.Handled = true;
                 secretBox.Text = SyncCryptoHelper.GenerateSecret();
+                PersistSyncInputs(saveImmediately: true, refreshQr: true);
             };
             Grid.SetColumn(genBtn, 1);
             secretGrid.Children.Add(genBtn);
@@ -3331,19 +3391,27 @@ namespace Niobe
             applyBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
-                _settings.SyncDeviceName = string.IsNullOrWhiteSpace(nameBox.Text) ? Environment.MachineName : nameBox.Text.Trim();
-                _settings.SyncServerUrl = urlBox.Text.Trim().TrimEnd('/');
-                _settings.SyncLocalServerUrl = localUrlBox.Text.Trim().TrimEnd('/');
-                _settings.SyncSecret = secretBox.Text.Trim();
-                if (!_settings.SyncEnabled &&
+                syncSaveDebounce.Stop();
+                PersistSyncInputs(saveImmediately: false, refreshQr: false);
+
+                bool wasDisabled = !_settings.SyncEnabled;
+                if (wasDisabled &&
                     (!string.IsNullOrEmpty(_settings.SyncServerUrl) || !string.IsNullOrEmpty(_settings.SyncLocalServerUrl)) &&
                     !string.IsNullOrEmpty(_settings.SyncSecret))
                 {
                     _settings.SyncEnabled = true;
                 }
+
                 _settingsService.Save();
                 ApplySyncSettingsAndReconnect();
-                onConfigUpdated();
+                if (wasDisabled && _settings.SyncEnabled)
+                {
+                    RenderSettingsCategory(7);
+                }
+                else
+                {
+                    onConfigUpdated();
+                }
                 ShowTemporaryStatus("Настройки синхронизации сохранены", 2.5);
             };
             Grid.SetColumn(applyBtn, 1);
