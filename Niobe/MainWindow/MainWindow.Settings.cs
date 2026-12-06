@@ -996,7 +996,12 @@ namespace Niobe
             VpnButtonGlowRing.Width = btnSize;
             VpnButtonGlowRing.Height = btnSize;
             VpnButtonGlowRing.CornerRadius = new CornerRadius(btnSize / 2.0);
-            VpnToggleText.FontSize = compact ? 10.5 : 12;
+            if (VpnPowerIconBox != null)
+            {
+                double iconSize = compact ? 19 : 24;
+                VpnPowerIconBox.Width = iconSize;
+                VpnPowerIconBox.Height = iconSize;
+            }
         }
 
         private void ApplyQuickTilesLayout()

@@ -666,7 +666,7 @@ namespace Niobe
                 if (VpnStatusText != null) VpnStatusText.Text = HappVpnService.Instance.IsConnected ? "ОТКЛ..." : "ПОДКЛ...";
             }
 
-            if (VpnToggleText != null) VpnToggleText.Text = "...";
+            if (VpnIconPath != null) VpnIconPath.Stroke = UiBrushes.Get(0xFF, 0x9F, 0x0A);
             await HappVpnService.Instance.ToggleAsync();
         }
 
@@ -692,9 +692,7 @@ namespace Niobe
                 VpnButtonShadow.Opacity = 0.85;
                 VpnButtonShadow.BlurRadius = 14;
 
-                VpnToggleText.Text = "ВКЛ";
-                VpnToggleText.Foreground = greenBrush;
-                VpnIconPath.Fill = greenBrush;
+                VpnIconPath.Stroke = greenBrush;
                 VpnStatusMiniDot.Fill = greenBrush;
                 VpnStatusText.Text = "АКТИВЕН";
                 VpnStatusText.Foreground = greenBrush;
@@ -708,9 +706,7 @@ namespace Niobe
                 VpnButtonShadow.Opacity = 0;
                 VpnButtonShadow.BlurRadius = 0;
 
-                VpnToggleText.Text = "ВЫКЛ";
-                VpnToggleText.Foreground = UiBrushes.Get(0x8E, 0x8E, 0x98);
-                VpnIconPath.Fill = UiBrushes.Get(0x7A, 0x7A, 0x84);
+                VpnIconPath.Stroke = UiBrushes.Get(0x96, 0x96, 0xA4);
                 VpnStatusMiniDot.Fill = UiBrushes.Get(0x55, 0x55, 0x5C);
                 VpnStatusText.Text = "HAPP";
                 VpnStatusText.Foreground = UiBrushes.Get(0x6E, 0x6E, 0x78);

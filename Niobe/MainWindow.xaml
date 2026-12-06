@@ -708,12 +708,18 @@
                                                             </Border.Effect>
                                                         </Border>
 
-                                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                                            <Path x:Name="VpnIconPath" Data="M5,0.5 L1,2.5 L1,6 C1,9.2 2.7,12 5,13 C7.3,12 9,9.2 9,6 L9,2.5 Z" 
-                                                                  Fill="#7A7A84" Width="9" Height="11" HorizontalAlignment="Center" Margin="0,0,0,2"/>
-                                                            <TextBlock x:Name="VpnToggleText" Text="ВЫКЛ" FontSize="12" FontWeight="Bold" 
-                                                                       Foreground="#8E8E98" HorizontalAlignment="Center"/>
-                                                        </StackPanel>
+                                                        <Viewbox x:Name="VpnPowerIconBox" Width="24" Height="24" Stretch="Uniform"
+                                                                 HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                            <Canvas Width="24" Height="24">
+                                                                <Path x:Name="VpnIconPath"
+                                                                      Data="M 12,3 L 12,11 M 17.66,6.34 A 8,8 0 1 1 6.34,6.34"
+                                                                      Stroke="#9696A4"
+                                                                      StrokeThickness="2.3"
+                                                                      StrokeStartLineCap="Round"
+                                                                      StrokeEndLineCap="Round"
+                                                                      Fill="Transparent"/>
+                                                            </Canvas>
+                                                        </Viewbox>
                                                     </Grid>
                                                 </Button>
 
