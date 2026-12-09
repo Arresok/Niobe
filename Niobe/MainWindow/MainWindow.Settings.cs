@@ -39,17 +39,14 @@ namespace Niobe
 
             if (PillBorder != null)
             {
-                bool preserveIphoneBar = _isWindowBarMode && !_isExpanded;
+                bool preserveIphoneBar = IsIphoneBarActive && !_isExpanded;
                 if (!preserveIphoneBar)
                 {
                     PillBorder.Background = UiBrushes.Get(theme.PillBg);
-                    if (!(_isFullscreenMode && _settings.FullscreenMode == "Mini" && !_isExpanded))
-                    {
-                        PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
-                        PillBorder.CornerRadius = _isExpanded
-                            ? new CornerRadius(_settings.CornerRadius)
-                            : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
-                    }
+                    PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+                    PillBorder.CornerRadius = _isExpanded
+                        ? new CornerRadius(_settings.CornerRadius)
+                        : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
                 }
             }
 
@@ -95,9 +92,8 @@ namespace Niobe
                 UpdatePlayerCardShimmer(0, _mediaService.IsPlaying);
             }
 
-            bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
-            bool isWinBar = _isWindowBarMode && !_isExpanded;
-            if (!isFsMini && !isWinBar)
+            bool isWinBar = IsIphoneBarActive && !_isExpanded;
+            if (!isWinBar)
             {
                 if (RootLayoutGrid != null) RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
                 if (ClockText != null) ClockText.Visibility = _settings.ShowCompactClock ? Visibility.Visible : Visibility.Collapsed;
@@ -401,13 +397,25 @@ namespace Niobe
                         _settings.DesktopOnlyPillMode,
                         val => { _settings.DesktopOnlyPillMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Ширина полоски",
+                        "Ширина чёрной полоски при открытых окнах и в полноэкранном режиме",
+                        60, 360, Math.Clamp(_settings.WindowBarWidth, 60, 360),
+                        v => $"{Math.Round(v)} px",
+                        v =>
+                        {
+                            _settings.WindowBarWidth = Math.Round(v);
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЛНОЭКРАННЫЕ ПРИЛОЖЕНИЯ"));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
                         "Вид в полноэкранном режиме",
                         "Поведение при играх или видео на весь экран",
                         new[]
                         {
-                            ("Мини-блок", "Mini"),
+                            ("Полоска", "Mini"),
                             ("Скрывать", "Hide"),
                             ("Обычная", "Normal")
                         },

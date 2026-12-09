@@ -21,7 +21,7 @@ namespace Niobe
             if (_waveBars.Length != 14 || Visibility != Visibility.Visible) return;
 
             bool isPlaying = _mediaService.IsPlaying;
-            bool needWave = !_isExpanded && !_isFullscreenMode && !_isWindowBarMode && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
+            bool needWave = !_isExpanded && !IsIphoneBarActive && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
             bool needShimmer = _isExpanded && MainTabView.Visibility == Visibility.Visible;
             bool needRecPulse = _isRecording && RecordingDot != null;
             bool needAccentLerp = Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
@@ -367,6 +367,14 @@ namespace Niobe
 
         #region Hover, Morphing & Watchdogs
 
+        private bool IsIphoneBarActive =>
+            _isFullscreenMode
+                ? string.Equals(_settings.FullscreenMode, "Mini", StringComparison.OrdinalIgnoreCase)
+                : _isWindowBarMode;
+
+        private double GetWindowBarWidth() =>
+            Math.Clamp(_settings.WindowBarWidth > 0 ? _settings.WindowBarWidth : IPHONE_BAR_WIDTH, 60.0, 360.0);
+
         private double GetIndicatorSlotWidth() => _settings.CompactIndicatorMode switch
         {
             "Keyboard" => 52,
@@ -374,13 +382,6 @@ namespace Niobe
             "System" => 88,
             _ => 0
         };
-
-        private double CalculateFullscreenWidth()
-        {
-            double w = 74 + GetIndicatorSlotWidth();
-            if (_isRecording) w += 72;
-            return w;
-        }
 
         private double CalculateCompactWidth()
         {
@@ -397,12 +398,7 @@ namespace Niobe
 
         public void UpdatePillWidth(bool animate = true)
         {
-            if (_isExpanded || _isWindowBarMode) return;
-            if (_isFullscreenMode && _settings.FullscreenMode == "Mini")
-            {
-                PillBorder.Width = CalculateFullscreenWidth();
-                return;
-            }
+            if (_isExpanded || IsIphoneBarActive) return;
 
             double targetWidth = CalculateCompactWidth();
 
@@ -425,7 +421,7 @@ namespace Niobe
 
         public void TriggerTrackToast()
         {
-            if (_isFullscreenMode || _isWindowBarMode || !_settings.ShowTrackToasts) return;
+            if (_isFullscreenMode || IsIphoneBarActive || !_settings.ShowTrackToasts) return;
             _isToastActive = true;
             _trackToastTimer.Stop();
             UpdatePillWidth(true);
@@ -444,7 +440,7 @@ namespace Niobe
             _collapseDebounceTimer.Stop();
             _trackToastTimer.Stop();
             EnsureTopmost();
-            if (!_isExpanded && _isWindowBarMode)
+            if (!_isExpanded && IsIphoneBarActive)
             {
                 PillBorder.BorderBrush = UiBrushes.Get(68, 72, 92);
             }
@@ -456,7 +452,7 @@ namespace Niobe
 
         private void Pill_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_isExpanded && (_isWindowBarMode || _settings.ExpandTrigger == "Click"))
+            if (!_isExpanded && (IsIphoneBarActive || _settings.ExpandTrigger == "Click"))
             {
                 ExpandNiobe();
                 e.Handled = true;
@@ -465,7 +461,7 @@ namespace Niobe
 
         private void Pill_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!_isExpanded && _isWindowBarMode)
+            if (!_isExpanded && IsIphoneBarActive)
             {
                 PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
             }
@@ -491,10 +487,9 @@ namespace Niobe
 
             var duration = TimeSpan.FromMilliseconds(300);
 
-            bool isWinBar = _isWindowBarMode;
-            bool isFsMini = !isWinBar && _isFullscreenMode && _settings.FullscreenMode == "Mini";
-            double fallbackW = isWinBar ? IPHONE_BAR_WIDTH : (isFsMini ? CalculateFullscreenWidth() : COMPACT_WIDTH);
-            double fallbackH = isWinBar ? IPHONE_BAR_HEIGHT : (isFsMini ? FULLSCREEN_HEIGHT : COMPACT_HEIGHT);
+            bool isWinBar = IsIphoneBarActive;
+            double fallbackW = isWinBar ? GetWindowBarWidth() : COMPACT_WIDTH;
+            double fallbackH = isWinBar ? IPHONE_BAR_HEIGHT : COMPACT_HEIGHT;
             double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : fallbackW;
             double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : fallbackH;
 
@@ -511,10 +506,7 @@ namespace Niobe
             PillBorder.BeginAnimation(WidthProperty, widthAnim);
             PillBorder.BeginAnimation(HeightProperty, heightAnim);
             PillBorder.BorderThickness = new Thickness(1.2);
-            double rExp = _settings.CornerRadius;
-            PillBorder.CornerRadius = isFsMini
-                ? new CornerRadius(0, 0, Math.Max(14, rExp - 2), Math.Max(14, rExp - 2))
-                : new CornerRadius(rExp);
+            PillBorder.CornerRadius = new CornerRadius(_settings.CornerRadius);
 
             CompactView.BeginAnimation(OpacityProperty, null);
             ExpandedView.BeginAnimation(OpacityProperty, null);
@@ -574,7 +566,7 @@ namespace Niobe
             {
                 if (_isExpanded) return;
                 ExpandedView.Visibility = Visibility.Collapsed;
-                if (!_isWindowBarMode && !(_isFullscreenMode && _settings.FullscreenMode == "Hide"))
+                if (!IsIphoneBarActive && !(_isFullscreenMode && _settings.FullscreenMode == "Hide"))
                 {
                     CompactView.Visibility = Visibility.Visible;
                     CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
@@ -606,13 +598,9 @@ namespace Niobe
                 Visibility = Visibility.Visible;
             }
 
-            if (_isWindowBarMode)
+            if (IsIphoneBarActive)
             {
                 ApplyIphoneBarLayout(animate);
-            }
-            else if (_isFullscreenMode && _settings.FullscreenMode == "Mini")
-            {
-                ApplyFullscreenCompactLayout(animate);
             }
             else
             {
@@ -631,6 +619,7 @@ namespace Niobe
                 CompactView.Visibility = Visibility.Collapsed;
             }
 
+            double targetW = GetWindowBarWidth();
             RootLayoutGrid.Margin = new Thickness(0, 4, 0, 0);
             PillBorder.Background = UiBrushes.Get(0, 0, 0);
             PillBorder.CornerRadius = new CornerRadius(IPHONE_BAR_HEIGHT / 2.0);
@@ -641,84 +630,18 @@ namespace Niobe
 
             if (animate)
             {
-                double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : IPHONE_BAR_WIDTH;
+                double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetW;
                 double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : IPHONE_BAR_HEIGHT;
 
-                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, IPHONE_BAR_WIDTH, duration) { EasingFunction = FluidEaseOut });
+                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, targetW, duration) { EasingFunction = FluidEaseOut });
                 PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, IPHONE_BAR_HEIGHT, duration) { EasingFunction = FluidEaseOut });
             }
             else
             {
                 PillBorder.BeginAnimation(WidthProperty, null);
                 PillBorder.BeginAnimation(HeightProperty, null);
-                PillBorder.Width = IPHONE_BAR_WIDTH;
+                PillBorder.Width = targetW;
                 PillBorder.Height = IPHONE_BAR_HEIGHT;
-            }
-        }
-
-        private void ApplyFullscreenCompactLayout(bool animate = true)
-        {
-            var duration = TimeSpan.FromMilliseconds(animate ? 280 : 0);
-
-            RootLayoutGrid.Margin = new Thickness(0, 0, 0, 0);
-
-            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            PillBorder.Background = UiBrushes.Get(theme.PillBg);
-            PillBorder.Cursor = Cursors.Arrow;
-            PillBorder.ToolTip = null;
-
-            if (CompactView != null)
-            {
-                CompactView.Visibility = Visibility.Visible;
-                CompactView.Opacity = 1;
-            }
-
-            if (WaveVisualizerBorder != null) WaveVisualizerBorder.Visibility = Visibility.Collapsed;
-            if (TrackCoverBorder != null) TrackCoverBorder.Visibility = Visibility.Collapsed;
-            if (TrackMarqueeContainer != null) TrackMarqueeContainer.Visibility = Visibility.Collapsed;
-            if (CompactStatusPanel != null) CompactStatusPanel.Visibility = Visibility.Collapsed;
-
-            if (CompactLeftStack != null)
-            {
-                Grid.SetColumnSpan(CompactLeftStack, 3);
-                CompactLeftStack.HorizontalAlignment = HorizontalAlignment.Center;
-            }
-
-            if (CompactView != null) CompactView.Margin = new Thickness(8, 0, 8, 0);
-            if (ClockText != null)
-            {
-                ClockText.Visibility = Visibility.Visible;
-                ClockText.FontSize = 12;
-            }
-
-            if (CompactIndicatorChip != null)
-            {
-                bool showInd = !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase);
-                CompactIndicatorChip.Visibility = showInd ? Visibility.Visible : Visibility.Collapsed;
-                CompactIndicatorChip.Height = 20;
-                CompactIndicatorChip.Margin = new Thickness(0, 0, 6, 0);
-                if (showInd) UpdateCompactIndicator(force: true);
-            }
-
-            PillBorder.CornerRadius = new CornerRadius(0, 0, 12, 12);
-            PillBorder.BorderThickness = new Thickness(1.2, 0, 1.2, 1.2);
-            PillBorder.BorderBrush = UiBrushes.Get(37, 37, 42);
-
-            if (animate)
-            {
-                double targetFsWidth = CalculateFullscreenWidth();
-                double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetFsWidth;
-                double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : FULLSCREEN_HEIGHT;
-
-                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, targetFsWidth, duration) { EasingFunction = FluidEaseOut });
-                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, FULLSCREEN_HEIGHT, duration) { EasingFunction = FluidEaseOut });
-            }
-            else
-            {
-                PillBorder.BeginAnimation(WidthProperty, null);
-                PillBorder.BeginAnimation(HeightProperty, null);
-                PillBorder.Width = CalculateFullscreenWidth();
-                PillBorder.Height = FULLSCREEN_HEIGHT;
             }
         }
 
@@ -815,7 +738,7 @@ namespace Niobe
                     RefreshCompactVisualMode(animate: true);
                 }
             }
-            else if (!_isExpanded && !_isWindowBarMode && Visibility == Visibility.Visible &&
+            else if (!_isExpanded && !IsIphoneBarActive && Visibility == Visibility.Visible &&
                      !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase))
             {
                 UpdateCompactIndicator();

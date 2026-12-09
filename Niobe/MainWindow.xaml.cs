@@ -103,7 +103,6 @@ namespace Niobe
         private const double COMPACT_HEIGHT = 46;
         private const double EXPANDED_WIDTH = 710;
         private const double EXPANDED_HEIGHT = 398;
-        private const double FULLSCREEN_HEIGHT = 28;
         private const double IPHONE_BAR_WIDTH = 136;
         private const double IPHONE_BAR_HEIGHT = 10;
 

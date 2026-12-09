@@ -39,6 +39,7 @@ namespace Niobe.Services
         public int HideTimerSeconds { get; set; } = 10;
         public string FullscreenMode { get; set; } = "Mini";
         public bool DesktopOnlyPillMode { get; set; } = true;
+        public double WindowBarWidth { get; set; } = 136.0;
 
         // Modules, Clipboard & System
         public bool ShowHappVpn { get; set; } = true;
