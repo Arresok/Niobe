@@ -57,6 +57,8 @@ namespace Niobe.Services
         public event Action<string>? NotificationDismissedRemotely;
         public event Action<FileOfferPayload, string, string>? FileOfferReceived;
         public event Action<string, string>? OpenUrlRequested;
+        public event Action<string, int>? ClipboardHistoryRequested;
+        public event Action<List<ClipboardHistoryItemDto>, string>? ClipboardHistoryReceived;
 
         public void Configure(NiobeSettings settings)
         {
@@ -452,6 +454,29 @@ namespace Niobe.Services
                     }
                     catch { }
                     break;
+
+                case SyncMessageTypes.ClipboardHistoryRequest:
+                    try
+                    {
+                        var req = JsonSerializer.Deserialize<ClipboardHistoryRequestPayload>(payloadJson, SyncJson.Options);
+                        ClipboardHistoryRequested?.Invoke(env.FromDeviceId ?? string.Empty, req?.Limit ?? 15);
+                    }
+                    catch { }
+                    break;
+
+                case SyncMessageTypes.ClipboardHistory:
+                    try
+                    {
+                        var hist = JsonSerializer.Deserialize<ClipboardHistoryPayload>(payloadJson, SyncJson.Options);
+                        if (hist != null)
+                        {
+                            ClipboardHistoryReceived?.Invoke(
+                                hist.Items ?? new List<ClipboardHistoryItemDto>(),
+                                string.IsNullOrWhiteSpace(env.FromDeviceName) ? "Устройство" : env.FromDeviceName);
+                        }
+                    }
+                    catch { }
+                    break;
             }
         }
 
@@ -485,6 +510,42 @@ namespace Niobe.Services
             };
 
             return await SendEncryptedAsync(SyncMessageTypes.Clipboard, payload, null).ConfigureAwait(false);
+        }
+
+        public async Task<bool> SendClipboardHistoryAsync(List<ClipboardHistoryItemDto> items, string? targetDeviceId = null)
+        {
+            if (!IsConnected || items == null) return false;
+            var payload = new ClipboardHistoryPayload { Items = items };
+            return await SendEncryptedAsync(
+                SyncMessageTypes.ClipboardHistory,
+                payload,
+                string.IsNullOrWhiteSpace(targetDeviceId) ? null : targetDeviceId).ConfigureAwait(false);
+        }
+
+        public async Task<bool> RequestClipboardHistoryAsync(int limit = 15, string? targetDeviceId = null)
+        {
+            if (!IsConnected) return false;
+            var payload = new ClipboardHistoryRequestPayload { Limit = Math.Clamp(limit, 1, 20) };
+            return await SendEncryptedAsync(
+                SyncMessageTypes.ClipboardHistoryRequest,
+                payload,
+                string.IsNullOrWhiteSpace(targetDeviceId) ? null : targetDeviceId).ConfigureAwait(false);
+        }
+
+        public async Task<bool> SendOpenUrlAsync(string url, string? targetDeviceId = null)
+        {
+            if (!IsConnected || string.IsNullOrWhiteSpace(url)) return false;
+            if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                return false;
+            }
+
+            var payload = new OpenUrlPayload { Url = uri.AbsoluteUri };
+            return await SendEncryptedAsync(
+                SyncMessageTypes.OpenUrl,
+                payload,
+                string.IsNullOrWhiteSpace(targetDeviceId) ? null : targetDeviceId).ConfigureAwait(false);
         }
 
         public async Task<bool> SendNotificationReplyAsync(string targetDeviceId, string notificationId, string replyText)

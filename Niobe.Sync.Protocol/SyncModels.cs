@@ -15,6 +15,8 @@ namespace Niobe.Sync.Protocol
         public const string FileOffer = "file_offer";
         public const string DeviceStatus = "device_status";
         public const string OpenUrl = "open_url";
+        public const string ClipboardHistoryRequest = "clipboard_history_request";
+        public const string ClipboardHistory = "clipboard_history";
         public const string Ping = "ping";
         public const string Pong = "pong";
     }
@@ -118,6 +120,26 @@ namespace Niobe.Sync.Protocol
     public sealed class OpenUrlPayload
     {
         public string Url { get; set; } = string.Empty;
+    }
+
+    public sealed class ClipboardHistoryRequestPayload
+    {
+        public int Limit { get; set; } = 15;
+    }
+
+    public sealed class ClipboardHistoryItemDto
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Kind { get; set; } = "text";
+        public string? Text { get; set; }
+        public string Preview { get; set; } = string.Empty;
+        public DateTimeOffset TimestampUtc { get; set; } = DateTimeOffset.UtcNow;
+        public string? SourceDeviceName { get; set; }
+    }
+
+    public sealed class ClipboardHistoryPayload
+    {
+        public List<ClipboardHistoryItemDto> Items { get; set; } = new();
     }
 
     public sealed class PairingQrPayload

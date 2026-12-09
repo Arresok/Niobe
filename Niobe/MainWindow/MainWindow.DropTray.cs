@@ -33,6 +33,7 @@ namespace Niobe
         private readonly HashSet<string> _syncEventsBound = new();
         private readonly Dictionary<string, DateTime> _seenSyncPayloads = new();
         private readonly object _seenSyncLock = new();
+        private System.Threading.CancellationTokenSource? _clipboardHistoryPushCts;
         private Point _shelfDragStartPoint;
         private bool _shelfDragCandidate;
         private DropTrayFileItem? _shelfDragItem;
@@ -42,6 +43,7 @@ namespace Niobe
             if (_syncEventsBound.Add("bound"))
             {
                 _clipboardService.LocalEntryCaptured += OnLocalClipboardCapturedForSync;
+                _clipboardService.HistoryUpdated += (s, e) => ScheduleBroadcastClipboardHistoryToRemote();
                 _directSyncHost.PairingRequested += OnDirectPairingRequested;
                 _iphoneAncsService.StatusChanged += (connected, status, devName) =>
                 {
@@ -87,6 +89,14 @@ namespace Niobe
                     RenderShelfDeviceTargets();
                     RenderShelfItems();
                     OnSyncDevicesUpdatedInSettings();
+                    if (_isExpanded && _activeTabIndex == 1)
+                    {
+                        RenderClipboardHistory();
+                    }
+                    else
+                    {
+                        _clipboardDirty = true;
+                    }
                 });
             };
 
@@ -135,10 +145,128 @@ namespace Niobe
                     if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
                         (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
                     {
-                        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
+                        try
+                        {
+                            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+                            ShowInfoBanner($"Открыта ссылка от {fromName}", isError: false, durationSeconds: 3.5);
+                        }
+                        catch { }
                     }
                 });
             };
+
+            svc.ClipboardHistoryRequested += (fromId, limit) =>
+            {
+                _ = Task.Run(async () =>
+                {
+                    var dtos = BuildClipboardHistoryDtos(limit);
+                    await svc.SendClipboardHistoryAsync(dtos, string.IsNullOrWhiteSpace(fromId) ? null : fromId).ConfigureAwait(false);
+                });
+            };
+        }
+
+        private List<ClipboardHistoryItemDto> BuildClipboardHistoryDtos(int limit = 15)
+        {
+            int capped = Math.Clamp(limit, 1, 20);
+            var snapshot = _clipboardService.GetEntriesSnapshot();
+            var list = new List<ClipboardHistoryItemDto>(Math.Min(capped, snapshot.Count));
+
+            foreach (var entry in snapshot.Take(capped))
+            {
+                if (entry.IsImage)
+                {
+                    string dim = (entry.ImageWidth > 0 && entry.ImageHeight > 0)
+                        ? $"Изображение ({entry.ImageWidth}×{entry.ImageHeight})"
+                        : "Изображение";
+                    list.Add(new ClipboardHistoryItemDto
+                    {
+                        Id = entry.Id,
+                        Kind = "image",
+                        Text = null,
+                        Preview = dim,
+                        TimestampUtc = entry.Timestamp.ToUniversalTime(),
+                        SourceDeviceName = entry.SourceDeviceName
+                    });
+                }
+                else if (!string.IsNullOrWhiteSpace(entry.Text))
+                {
+                    string textVal = entry.Text;
+                    if (System.Text.Encoding.UTF8.GetByteCount(textVal) > 16 * 1024)
+                    {
+                        int maxChars = Math.Min(textVal.Length, 4000);
+                        textVal = textVal[..maxChars];
+                    }
+
+                    string preview = textVal
+                        .Replace("\r\n", " ")
+                        .Replace("\n", " ")
+                        .Replace("\r", " ")
+                        .Trim();
+                    if (preview.Length > 120) preview = preview[..120] + "…";
+
+                    list.Add(new ClipboardHistoryItemDto
+                    {
+                        Id = entry.Id,
+                        Kind = "text",
+                        Text = textVal,
+                        Preview = preview,
+                        TimestampUtc = entry.Timestamp.ToUniversalTime(),
+                        SourceDeviceName = entry.SourceDeviceName
+                    });
+                }
+            }
+
+            return list;
+        }
+
+        private void ScheduleBroadcastClipboardHistoryToRemote()
+        {
+            if (!_settings.SyncEnabled || !_settings.SyncClipboard) return;
+            if (!_directSyncClient.IsConnected && !_syncService.IsConnected) return;
+
+            var nextCts = new System.Threading.CancellationTokenSource();
+            var prev = System.Threading.Interlocked.Exchange(ref _clipboardHistoryPushCts, nextCts);
+            try { prev?.Cancel(); prev?.Dispose(); } catch { }
+
+            var token = nextCts.Token;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(600, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) return;
+                    var dtos = BuildClipboardHistoryDtos(15);
+                    if (_directSyncClient.IsConnected && _directSyncClient.RemoteOnlineDevices.Count > 0)
+                        await _directSyncClient.SendClipboardHistoryAsync(dtos).ConfigureAwait(false);
+                    if (_syncService.IsConnected && _syncService.RemoteOnlineDevices.Count > 0)
+                        await _syncService.SendClipboardHistoryAsync(dtos).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) { }
+                catch { }
+            }, token);
+        }
+
+        private async Task SendOpenUrlToPhoneAsync(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url)) return;
+            var remote = GetCombinedRemoteDevices();
+            var target = remote.FirstOrDefault(d => string.Equals(d.Platform, "android", StringComparison.OrdinalIgnoreCase))
+                         ?? remote.FirstOrDefault();
+            if (target == null)
+            {
+                ShowInfoBanner("Нет подключённых устройств", isError: true, durationSeconds: 3.5);
+                return;
+            }
+
+            var client = ResolveClientForDevice(target.DeviceId);
+            bool ok = await client.SendOpenUrlAsync(url, target.DeviceId).ConfigureAwait(false);
+            await Dispatcher.BeginInvoke(() =>
+            {
+                ShowInfoBanner(
+                    ok ? $"Ссылка отправлена на {target.DeviceName}" : "Не удалось отправить ссылку",
+                    isError: !ok,
+                    durationSeconds: 3.5);
+            });
         }
 
         private bool TryMarkSyncPayloadSeen(string key)
@@ -452,6 +580,32 @@ namespace Niobe
             string? localPath = await sourceClient.DownloadFileAsync(offer, destFolder).ConfigureAwait(false);
             if (string.IsNullOrEmpty(localPath) || !File.Exists(localPath))
                 return;
+
+            // Feature #1: Auto-copied phone screenshots also go straight into PC clipboard for immediate Ctrl+V
+            try
+            {
+                string ext = Path.GetExtension(localPath).ToLowerInvariant();
+                bool isScreenshot = (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp") &&
+                                    offer.FileName.Contains("screenshot", StringComparison.OrdinalIgnoreCase) &&
+                                    new FileInfo(localPath).Length <= 6L * 1024 * 1024;
+                if (isScreenshot && _settings.SyncClipboard && _settings.SyncClipboardImages)
+                {
+                    byte[] imgBytes = await File.ReadAllBytesAsync(localPath).ConfigureAwait(false);
+                    string hash = string.IsNullOrWhiteSpace(offer.Sha256)
+                        ? SyncCryptoHelper.ComputeSha256Hex(imgBytes)
+                        : offer.Sha256;
+                    await Dispatcher.BeginInvoke(() =>
+                    {
+                        _clipboardService.ApplyRemoteEntry(new ClipboardSyncPayload
+                        {
+                            Kind = "image",
+                            ImageBase64 = Convert.ToBase64String(imgBytes),
+                            ContentHash = hash
+                        }, fromDeviceName);
+                    });
+                }
+            }
+            catch { }
 
             await Dispatcher.BeginInvoke(() =>
             {

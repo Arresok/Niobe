@@ -271,8 +271,10 @@ namespace Niobe
                     string trimmed = entry.Text.Trim();
                     string glyph = "\uE8A5";
                     Color glyphColor = Color.FromRgb(212, 212, 224);
-                    if (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
-                        trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    bool isUrlEntry = (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                       trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) &&
+                                      Uri.TryCreate(trimmed, UriKind.Absolute, out _);
+                    if (isUrlEntry)
                     {
                         glyph = "\uE71B";
                         glyphColor = Color.FromRgb(142, 162, 255);
@@ -360,6 +362,59 @@ namespace Niobe
                     Orientation = Orientation.Horizontal,
                     VerticalAlignment = VerticalAlignment.Center
                 };
+
+                if (!entry.IsImage)
+                {
+                    string trimmedForUrl = entry.Text.Trim();
+                    bool isValidUrl = (trimmedForUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                                       trimmedForUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) &&
+                                      Uri.TryCreate(trimmedForUrl, UriKind.Absolute, out _);
+                    if (isValidUrl && GetCombinedRemoteDevices().Count > 0)
+                    {
+                        var phoneUrlPill = new Border
+                        {
+                            Height = 24,
+                            Background = UiBrushes.Get(20, 34, 28),
+                            BorderBrush = UiBrushes.Get(42, 74, 58),
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(8),
+                            Padding = new Thickness(8, 0, 8, 0),
+                            Margin = new Thickness(0, 0, 6, 0),
+                            ToolTip = "Открыть ссылку сразу на телефоне",
+                            Child = new StackPanel
+                            {
+                                Orientation = Orientation.Horizontal,
+                                VerticalAlignment = VerticalAlignment.Center,
+                                Children =
+                                {
+                                    new TextBlock
+                                    {
+                                        Text = "\uE8EA",
+                                        FontFamily = UiBrushes.FluentIconFont,
+                                        Foreground = UiBrushes.Get(126, 224, 152),
+                                        FontSize = 10,
+                                        Margin = new Thickness(0, 0, 4, 0),
+                                        VerticalAlignment = VerticalAlignment.Center
+                                    },
+                                    new TextBlock
+                                    {
+                                        Text = "На телефон",
+                                        Foreground = UiBrushes.Get(126, 224, 152),
+                                        FontSize = 10,
+                                        FontWeight = FontWeights.SemiBold,
+                                        VerticalAlignment = VerticalAlignment.Center
+                                    }
+                                }
+                            }
+                        };
+                        phoneUrlPill.MouseLeftButtonDown += (ps, pe) =>
+                        {
+                            pe.Handled = true;
+                            _ = SendOpenUrlToPhoneAsync(trimmedForUrl);
+                        };
+                        rightActions.Children.Add(phoneUrlPill);
+                    }
+                }
 
                 rightActions.Children.Add(new Border
                 {
