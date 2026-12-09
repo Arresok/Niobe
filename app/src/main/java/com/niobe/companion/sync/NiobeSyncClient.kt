@@ -23,6 +23,9 @@ import com.niobe.companion.BuildConfig
 import com.niobe.companion.R
 import com.niobe.companion.data.SettingsStore
 import com.niobe.companion.data.SyncSettings
+import com.niobe.companion.protocol.ClipboardHistoryItemDto
+import com.niobe.companion.protocol.ClipboardHistoryPayload
+import com.niobe.companion.protocol.ClipboardHistoryRequestPayload
 import com.niobe.companion.protocol.ClipboardSyncPayload
 import com.niobe.companion.protocol.DeviceStatusPayload
 import com.niobe.companion.protocol.DevicesPayload
@@ -77,7 +80,8 @@ data class SyncConnectionState(
     val lastError: String? = null,
     val onlineDevices: List<SyncDeviceInfo> = emptyList(),
     val transferProgress: Float? = null,
-    val transferLabel: String? = null
+    val transferLabel: String? = null,
+    val remoteClipboardHistory: List<ClipboardHistoryItemDto> = emptyList()
 )
 
 class NiobeSyncClient private constructor(context: Context) {
@@ -276,6 +280,7 @@ class NiobeSyncClient private constructor(context: Context) {
                 webSocket.send(SyncJson.json.encodeToString(env))
                 updateState(connected = true, statusText = "Подключено", activeUrl = baseUrl, lastError = null)
                 syncClipboardIfChanged(appContext)
+                requestClipboardHistory(15)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -406,12 +411,27 @@ class NiobeSyncClient private constructor(context: Context) {
             SyncMessageTypes.OPEN_URL -> {
                 try {
                     val open = SyncJson.json.decodeFromString<OpenUrlPayload>(payloadJson)
+                    val fromName = env.fromDeviceName.ifBlank { "ПК" }
                     if (open.url.startsWith("http://", true) || open.url.startsWith("https://", true)) {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(open.url)).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        showOpenUrlNotification(open.url, fromName)
+                        mainHandler.post {
+                            try {
+                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(open.url)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                                appContext.startActivity(intent)
+                            } catch (_: Throwable) {
+                            }
                         }
-                        appContext.startActivity(intent)
                     }
+                } catch (_: Throwable) {
+                }
+            }
+
+            SyncMessageTypes.CLIPBOARD_HISTORY -> {
+                try {
+                    val hist = SyncJson.json.decodeFromString<ClipboardHistoryPayload>(payloadJson)
+                    _state.value = _state.value.copy(remoteClipboardHistory = hist.items)
                 } catch (_: Throwable) {
                 }
             }
@@ -620,6 +640,87 @@ class NiobeSyncClient private constructor(context: Context) {
             "Буфер отправлен (${text.length} симв.)"
         } else {
             "Нет подключения к серверу"
+        }
+    }
+
+    fun requestClipboardHistory(limit: Int = 15): Boolean {
+        val cfg = settingsStore.current
+        if (!cfg.syncEnabled || currentSocket == null) return false
+        val payload = ClipboardHistoryRequestPayload(limit = limit.coerceIn(1, 20))
+        return sendEncrypted(SyncMessageTypes.CLIPBOARD_HISTORY_REQUEST, SyncJson.json.encodeToString(payload), null)
+    }
+
+    fun copyFromRemoteHistory(item: ClipboardHistoryItemDto): Boolean {
+        val text = item.text ?: return false
+        if (text.isBlank()) return false
+
+        val hash = SyncCrypto.sha256Hex(text)
+        lastRemoteClipHash = hash
+        lastRemoteClipUntilMs = System.currentTimeMillis() + 3000L
+        lastSentClipHash = hash
+
+        return try {
+            val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            cm.setPrimaryClip(ClipData.newPlainText("Niobe (${item.sourceDeviceName ?: "ПК"})", text))
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun sendOpenUrl(rawText: String, targetDeviceId: String? = null): Boolean {
+        val cfg = settingsStore.current
+        if (!cfg.syncEnabled || currentSocket == null) return false
+        val url = extractHttpUrl(rawText) ?: return false
+        val payload = OpenUrlPayload(url = url)
+        return sendEncrypted(SyncMessageTypes.OPEN_URL, SyncJson.json.encodeToString(payload), targetDeviceId)
+    }
+
+    fun sendCurrentClipboardUrl(context: Context): String {
+        if (!settingsStore.current.syncEnabled || currentSocket == null) {
+            return "Нет подключения к серверу"
+        }
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            ?: return "Буфер недоступен"
+        val clip = cm.primaryClip ?: return "В буфере нет ссылки"
+        if (clip.itemCount <= 0) return "В буфере нет ссылки"
+        val text = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        val url = extractHttpUrl(text) ?: return "В буфере не найдена ссылка (http/https)"
+        return if (sendOpenUrl(url)) {
+            "Ссылка открывается на ПК"
+        } else {
+            "Нет подключения к серверу"
+        }
+    }
+
+    private fun showOpenUrlNotification(url: String, fromName: String) {
+        val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+        val chId = "niobe_links_channel"
+        val channel = NotificationChannel(chId, "Ссылки с ПК Niobe", NotificationManager.IMPORTANCE_HIGH)
+        nm.createNotificationChannel(channel)
+
+        val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val pi = PendingIntent.getActivity(
+            appContext,
+            url.hashCode(),
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+
+        val notif = NotificationCompat.Builder(appContext, chId)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Ссылка с $fromName")
+            .setContentText(url)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+
+        try {
+            nm.notify(url.hashCode(), notif)
+        } catch (_: SecurityException) {
         }
     }
 
@@ -885,6 +986,14 @@ class NiobeSyncClient private constructor(context: Context) {
     }
 
     companion object {
+        private val urlRegex = Regex("""https?://[^\s<>"'\]\)]+""", RegexOption.IGNORE_CASE)
+
+        fun extractHttpUrl(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val m = urlRegex.find(raw.trim()) ?: return null
+            return m.value.trimEnd('.', ',', ';', '!', '?')
+        }
+
         @Volatile
         private var instance: NiobeSyncClient? = null
 

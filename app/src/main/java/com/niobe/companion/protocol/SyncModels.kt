@@ -15,6 +15,8 @@ object SyncMessageTypes {
     const val FILE_OFFER = "file_offer"
     const val DEVICE_STATUS = "device_status"
     const val OPEN_URL = "open_url"
+    const val CLIPBOARD_HISTORY_REQUEST = "clipboard_history_request"
+    const val CLIPBOARD_HISTORY = "clipboard_history"
     const val PING = "ping"
     const val PONG = "pong"
 }
@@ -117,6 +119,26 @@ data class DeviceStatusPayload(
 @Serializable
 data class OpenUrlPayload(
     val url: String = ""
+)
+
+@Serializable
+data class ClipboardHistoryRequestPayload(
+    val limit: Int = 15
+)
+
+@Serializable
+data class ClipboardHistoryItemDto(
+    val id: String = "",
+    val kind: String = "text",
+    val text: String? = null,
+    val preview: String = "",
+    val timestampUtc: String = "",
+    val sourceDeviceName: String? = null
+)
+
+@Serializable
+data class ClipboardHistoryPayload(
+    val items: List<ClipboardHistoryItemDto> = emptyList()
 )
 
 @Serializable

@@ -5,4 +5,5 @@
     <string name="notification_listener_label">Niobe Sync (уведомления)</string>
     <string name="qs_tile_clipboard_label">Буфер → Niobe</string>
     <string name="process_text_label">На ПК (Niobe)</string>
+    <string name="open_url_pc_label">Открыть на ПК (Niobe)</string>
 </resources>

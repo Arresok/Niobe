@@ -36,10 +36,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Computer
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPasteGo
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
@@ -47,6 +52,7 @@ import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -86,9 +92,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import com.niobe.companion.protocol.ClipboardHistoryItemDto
 import com.niobe.companion.protocol.PairingQrPayload
 import com.niobe.companion.protocol.SyncJson
 import com.niobe.companion.service.NiobeForegroundService
+import com.niobe.companion.service.ScreenshotWatcher
 import com.niobe.companion.sync.DiscoveredPc
 import com.niobe.companion.sync.LanDiscovery
 import com.niobe.companion.sync.LanPairingClient
@@ -162,6 +170,7 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
     var pairingCode by remember { mutableStateOf<String?>(null) }
     var pairingStatusText by remember { mutableStateOf<String?>(null) }
     var pairingJob by remember { mutableStateOf<Job?>(null) }
+    var showAllHistory by remember { mutableStateOf(false) }
     var permTick by remember { mutableIntStateOf(0) }
 
     DisposableEffect(Unit) {
@@ -236,6 +245,16 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
 
     val postNotifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         permTick++
+    }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permTick++
+        if (!granted) {
+            client.settingsStore.update { it.copy(syncScreenshots = false) }
+            Toast.makeText(context, "Нужно разрешение на фото для автоотправки скриншотов", Toast.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(context, "Автоотправка скриншотов включена", Toast.LENGTH_SHORT).show()
+        }
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -557,6 +576,142 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                         Icon(Icons.Rounded.UploadFile, contentDescription = null, tint = Color(0xFF30D158), modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Файл в DropTray", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = {
+                        val msg = client.sendCurrentClipboardUrl(context)
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.Link, contentDescription = null, tint = Color(0xFF8EA2FF), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Открыть ссылку из буфера на ПК", fontSize = 12.sp)
+                }
+            }
+
+            // PC Clipboard History (#5)
+            ObsidianCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("БУФЕР ОБМЕНА ПК", color = Color(0xFF8E8EA2), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    IconButton(
+                        onClick = {
+                            if (!client.requestClipboardHistory(15)) {
+                                Toast.makeText(context, "Нет подключения к ПК", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Обновить", tint = Color(0xFF8EA2FF), modifier = Modifier.size(17.dp))
+                    }
+                }
+
+                val historyItems = syncState.remoteClipboardHistory
+                if (historyItems.isEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (syncState.connected) "История буфера ПК пуста или обновляется..." else "Подключитесь к ПК, чтобы видеть историю буфера",
+                        color = Color(0xFF828298),
+                        fontSize = 11.5.sp
+                    )
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                    val visibleItems = if (showAllHistory) historyItems else historyItems.take(5)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        visibleItems.forEach { item: ClipboardHistoryItemDto ->
+                            val isImg = item.kind.equals("image", ignoreCase = true)
+                            val itemText = item.text.orEmpty()
+                            val detectedUrl = if (!isImg) NiobeSyncClient.extractHttpUrl(itemText) else null
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1A1B23))
+                                    .border(1.dp, Color(0xFF2B2C3B), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        if (isImg || itemText.isBlank()) {
+                                            Toast.makeText(context, "Картинки передаются автоматически при копировании", Toast.LENGTH_SHORT).show()
+                                        } else if (client.copyFromRemoteHistory(item)) {
+                                            Toast.makeText(context, "Скопировано в буфер телефона", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        isImg -> Icons.Rounded.Image
+                                        detectedUrl != null -> Icons.Rounded.Link
+                                        else -> Icons.Rounded.ContentCopy
+                                    },
+                                    contentDescription = null,
+                                    tint = when {
+                                        isImg -> Color(0xFFFF9F0A)
+                                        detectedUrl != null -> Color(0xFF30D158)
+                                        else -> Color(0xFF8EA2FF)
+                                    },
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.preview.ifBlank { itemText }.ifBlank { "Запись буфера" },
+                                        color = Color.White,
+                                        fontSize = 12.sp,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    item.sourceDeviceName?.takeIf { it.isNotBlank() }?.let { src ->
+                                        Text(
+                                            text = "от $src",
+                                            color = Color(0xFF7EE098),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+                                if (detectedUrl != null) {
+                                    IconButton(
+                                        onClick = {
+                                            try {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(detectedUrl)))
+                                            } catch (_: Throwable) {
+                                            }
+                                        },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.OpenInNew,
+                                            contentDescription = "Открыть ссылку",
+                                            tint = Color(0xFF30D158),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (historyItems.size > 5) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { showAllHistory = !showAllHistory },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (showAllHistory) "Свернуть" else "Показать все (${historyItems.size})",
+                                fontSize = 11.5.sp
+                            )
+                        }
                     }
                 }
             }
@@ -904,6 +1059,12 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                 }
                 ModuleToggle("Приём файлов в Downloads/Niobe", settings.syncFiles) { v ->
                     client.settingsStore.update { it.copy(syncFiles = v) }
+                }
+                ModuleToggle("Автоотправка скриншотов в DropTray", settings.syncScreenshots) { v ->
+                    client.settingsStore.update { it.copy(syncScreenshots = v) }
+                    if (v && !ScreenshotWatcher.hasMediaPermission(context)) {
+                        mediaPermLauncher.launch(ScreenshotWatcher.requiredPermission())
+                    }
                 }
             }
         }

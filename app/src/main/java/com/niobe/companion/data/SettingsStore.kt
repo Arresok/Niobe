@@ -16,7 +16,8 @@ data class SyncSettings(
     val syncSecret: String = "",
     val syncNotifications: Boolean = true,
     val syncClipboard: Boolean = true,
-    val syncFiles: Boolean = true
+    val syncFiles: Boolean = true,
+    val syncScreenshots: Boolean = false
 )
 
 class SettingsStore(context: Context) {
@@ -44,7 +45,8 @@ class SettingsStore(context: Context) {
             syncSecret = prefs.getString("sync_secret", "") ?: "",
             syncNotifications = prefs.getBoolean("sync_notifications", true),
             syncClipboard = prefs.getBoolean("sync_clipboard", true),
-            syncFiles = prefs.getBoolean("sync_files", true)
+            syncFiles = prefs.getBoolean("sync_files", true),
+            syncScreenshots = prefs.getBoolean("sync_screenshots", false)
         )
     }
 
@@ -67,6 +69,7 @@ class SettingsStore(context: Context) {
             .putBoolean("sync_notifications", next.syncNotifications)
             .putBoolean("sync_clipboard", next.syncClipboard)
             .putBoolean("sync_files", next.syncFiles)
+            .putBoolean("sync_screenshots", next.syncScreenshots)
             .apply()
         _state.value = next
         return next

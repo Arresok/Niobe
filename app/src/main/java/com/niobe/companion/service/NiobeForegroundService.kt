@@ -27,6 +27,7 @@ class NiobeForegroundService : Service() {
     private var lastCharging: Boolean? = null
     private var lastBatterySentMs: Long = 0L
     private var clipboardManager: ClipboardManager? = null
+    private var screenshotWatcher: ScreenshotWatcher? = null
 
     private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
         NiobeSyncClient.getInstance(applicationContext).syncClipboardIfChanged(applicationContext)
@@ -64,6 +65,10 @@ class NiobeForegroundService : Service() {
             clipboardManager?.addPrimaryClipChangedListener(clipboardListener)
         } catch (_: Throwable) {
         }
+        try {
+            screenshotWatcher = ScreenshotWatcher(applicationContext).also { it.start() }
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -86,6 +91,10 @@ class NiobeForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            screenshotWatcher?.stop()
+        } catch (_: Throwable) {
+        }
         try {
             clipboardManager?.removePrimaryClipChangedListener(clipboardListener)
         } catch (_: Throwable) {
