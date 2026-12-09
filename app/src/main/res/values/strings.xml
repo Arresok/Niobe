@@ -4,4 +4,5 @@
     <string name="share_target_label">Отправить в Niobe</string>
     <string name="notification_listener_label">Niobe Sync (уведомления)</string>
     <string name="qs_tile_clipboard_label">Буфер → Niobe</string>
+    <string name="process_text_label">На ПК (Niobe)</string>
 </resources>

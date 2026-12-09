@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -25,6 +26,11 @@ class NiobeForegroundService : Service() {
     private var lastBatteryPct: Int = -1
     private var lastCharging: Boolean? = null
     private var lastBatterySentMs: Long = 0L
+    private var clipboardManager: ClipboardManager? = null
+
+    private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
+        NiobeSyncClient.getInstance(applicationContext).syncClipboardIfChanged(applicationContext)
+    }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -53,6 +59,11 @@ class NiobeForegroundService : Service() {
             registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         } catch (_: Throwable) {
         }
+        try {
+            clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboardManager?.addPrimaryClipChangedListener(clipboardListener)
+        } catch (_: Throwable) {
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -75,6 +86,10 @@ class NiobeForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        try {
+            clipboardManager?.removePrimaryClipChangedListener(clipboardListener)
+        } catch (_: Throwable) {
+        }
         try {
             unregisterReceiver(batteryReceiver)
         } catch (_: Throwable) {

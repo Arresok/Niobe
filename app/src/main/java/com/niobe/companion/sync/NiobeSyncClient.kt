@@ -8,6 +8,8 @@ import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -15,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.util.Base64
 import androidx.core.app.NotificationCompat
 import com.niobe.companion.BuildConfig
 import com.niobe.companion.R
@@ -56,6 +59,7 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import okio.BufferedSink
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.ConnectException
@@ -110,6 +114,8 @@ class NiobeSyncClient private constructor(context: Context) {
     private var lastRemoteClipHash: String = ""
     @Volatile
     private var lastRemoteClipUntilMs: Long = 0L
+    @Volatile
+    private var lastSentClipHash: String = ""
     @Volatile
     private var lastLanDiscoveryMs: Long = 0L
 
@@ -269,6 +275,7 @@ class NiobeSyncClient private constructor(context: Context) {
                 )
                 webSocket.send(SyncJson.json.encodeToString(env))
                 updateState(connected = true, statusText = "Подключено", activeUrl = baseUrl, lastError = null)
+                syncClipboardIfChanged(appContext)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -474,7 +481,7 @@ class NiobeSyncClient private constructor(context: Context) {
         ws.send(SyncJson.json.encodeToString(env))
     }
 
-    fun sendClipboardText(text: String): Boolean {
+    fun sendClipboardText(text: String, force: Boolean = false): Boolean {
         val cfg = settingsStore.current
         if (!cfg.syncEnabled || !cfg.syncClipboard || currentSocket == null || text.isBlank()) return false
         if (text.toByteArray(Charsets.UTF_8).size > 100 * 1024) return false
@@ -483,21 +490,133 @@ class NiobeSyncClient private constructor(context: Context) {
         if (System.currentTimeMillis() <= lastRemoteClipUntilMs && hash.equals(lastRemoteClipHash, true)) {
             return true
         }
+        if (!force && hash.equals(lastSentClipHash, true)) {
+            return false
+        }
 
         val payload = ClipboardSyncPayload(kind = "text", text = text, contentHash = hash)
-        return sendEncrypted(SyncMessageTypes.CLIPBOARD, SyncJson.json.encodeToString(payload), null)
+        val ok = sendEncrypted(SyncMessageTypes.CLIPBOARD, SyncJson.json.encodeToString(payload), null)
+        if (ok) {
+            lastSentClipHash = hash
+        }
+        return ok
+    }
+
+    fun sendClipboardImageUri(context: Context, uri: Uri, force: Boolean = false): Boolean {
+        val cfg = settingsStore.current
+        if (!cfg.syncEnabled || !cfg.syncClipboard || currentSocket == null) return false
+
+        return try {
+            val stream = context.contentResolver.openInputStream(uri) ?: return false
+            val rawBytes = stream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(32 * 1024)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > 12 * 1024 * 1024) return false
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
+            }
+
+            val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return false
+            val width = bmp.width
+            val height = bmp.height
+            val finalBytes = if (rawBytes.size > 5_500_000) {
+                val compressed = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 88, compressed)
+                compressed.toByteArray()
+            } else {
+                rawBytes
+            }
+            bmp.recycle()
+
+            if (finalBytes.isEmpty() || finalBytes.size > 5_500_000) return false
+
+            val hash = SyncCrypto.sha256Hex(finalBytes)
+            if (System.currentTimeMillis() <= lastRemoteClipUntilMs && hash.equals(lastRemoteClipHash, true)) {
+                return true
+            }
+            if (!force && hash.equals(lastSentClipHash, true)) {
+                return false
+            }
+
+            val payload = ClipboardSyncPayload(
+                kind = "image",
+                imageBase64 = Base64.encodeToString(finalBytes, Base64.NO_WRAP),
+                imageWidth = width,
+                imageHeight = height,
+                contentHash = hash
+            )
+            val ok = sendEncrypted(SyncMessageTypes.CLIPBOARD, SyncJson.json.encodeToString(payload), null)
+            if (ok) {
+                lastSentClipHash = hash
+            }
+            ok
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun syncClipboardIfChanged(context: Context): Boolean {
+        val cfg = settingsStore.current
+        if (!cfg.syncEnabled || !cfg.syncClipboard || currentSocket == null) return false
+
+        return try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+            val clip = cm.primaryClip ?: return false
+            if (clip.itemCount <= 0) return false
+
+            val item = clip.getItemAt(0)
+            val uri = item.uri
+            val isImage = uri != null && (
+                clip.description.hasMimeType("image/*") ||
+                    context.contentResolver.getType(uri)?.startsWith("image/", ignoreCase = true) == true
+                )
+            if (isImage && uri != null) {
+                scope.launch {
+                    sendClipboardImageUri(context.applicationContext, uri, force = false)
+                }
+                return true
+            }
+
+            val text = item.coerceToText(context)?.toString().orEmpty()
+            if (text.isBlank()) return false
+            sendClipboardText(text, force = false)
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun sendCurrentClipboard(context: Context): String {
+        val cfg = settingsStore.current
+        if (!cfg.syncEnabled || currentSocket == null) return "Нет подключения к серверу"
+
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return "Буфер недоступен"
         val clip = cm.primaryClip ?: return "Буфер обмена пуст"
         if (clip.itemCount <= 0) return "Буфер обмена пуст"
 
-        val text = clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        val item = clip.getItemAt(0)
+        val uri = item.uri
+        val isImage = uri != null && (
+            clip.description.hasMimeType("image/*") ||
+                context.contentResolver.getType(uri)?.startsWith("image/", ignoreCase = true) == true
+            )
+        if (isImage && uri != null) {
+            scope.launch {
+                sendClipboardImageUri(context.applicationContext, uri, force = true)
+            }
+            return "Картинка из буфера отправляется на ПК"
+        }
+
+        val text = item.coerceToText(context)?.toString().orEmpty()
         if (text.isBlank()) return "В буфере нет текста"
 
-        return if (sendClipboardText(text)) {
+        return if (sendClipboardText(text, force = true)) {
             "Буфер отправлен (${text.length} симв.)"
         } else {
             "Нет подключения к серверу"
