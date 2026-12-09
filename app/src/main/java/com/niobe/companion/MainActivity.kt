@@ -58,8 +58,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,8 @@ import com.niobe.companion.protocol.PairingQrPayload
 import com.niobe.companion.protocol.SyncJson
 import com.niobe.companion.service.NiobeForegroundService
 import com.niobe.companion.sync.NiobeSyncClient
+import com.niobe.companion.update.AppUpdater
+import com.niobe.companion.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -134,7 +138,18 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
     var localServerInput by remember(settings.localServerUrl) { mutableStateOf(settings.localServerUrl) }
     var secretInput by remember(settings.syncSecret) { mutableStateOf(settings.syncSecret) }
     var diagMessage by remember { mutableStateOf<String?>(null) }
+    var availableUpdate by remember { mutableStateOf<UpdateInfo?>(null) }
+    var updateStatusText by remember { mutableStateOf<String?>(null) }
+    var isUpdating by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableFloatStateOf(0f) }
     var permTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        val outcome = AppUpdater.checkForUpdate()
+        if (outcome.updateAvailable && outcome.info != null) {
+            availableUpdate = outcome.info
+        }
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -225,6 +240,61 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            availableUpdate?.let { upd ->
+                ObsidianCard {
+                    Text(
+                        text = "Доступно обновление v${upd.version}",
+                        color = Color(0xFF7EE098),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (upd.releaseNotes.isNotBlank()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = upd.releaseNotes,
+                            color = Color(0xFFC0C0D2),
+                            fontSize = 11.5.sp,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (isUpdating) {
+                        Spacer(Modifier.height(8.dp))
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp),
+                            color = Color(0xFF30D158),
+                            trackColor = Color(0xFF242432)
+                        )
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                isUpdating = true
+                                updateProgress = 0f
+                                updateStatusText = null
+                                scope.launch {
+                                    val err = AppUpdater.downloadAndInstall(context, upd) { p ->
+                                        updateProgress = p
+                                    }
+                                    isUpdating = false
+                                    if (err != null) {
+                                        updateStatusText = err
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF30D158), contentColor = Color(0xFF06160D))
+                        ) {
+                            Text("Скачать и обновить", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
             // Header + Status Card
             ObsidianCard {
                 Row(
@@ -322,26 +392,56 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                     )
                 }
 
+                updateStatusText?.let { uMsg ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = uMsg,
+                        color = Color(0xFF9EB0FF),
+                        fontSize = 11.5.sp
+                    )
+                }
+
                 Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    onClick = {
-                        client.settingsStore.update {
-                            it.copy(
-                                deviceName = nameInput,
-                                serverUrl = serverInput,
-                                localServerUrl = localServerInput,
-                                syncSecret = secretInput
-                            )
-                        }
-                        diagMessage = "Проверка связи..."
-                        scope.launch {
-                            diagMessage = client.testServerConnection()
-                        }
-                    },
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Проверить связь с сервером", fontSize = 12.sp)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            client.settingsStore.update {
+                                it.copy(
+                                    deviceName = nameInput,
+                                    serverUrl = serverInput,
+                                    localServerUrl = localServerInput,
+                                    syncSecret = secretInput
+                                )
+                            }
+                            diagMessage = "Проверка связи..."
+                            scope.launch {
+                                diagMessage = client.testServerConnection()
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Проверить связь", fontSize = 12.sp)
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            updateStatusText = "Поиск обновлений..."
+                            scope.launch {
+                                val res = AppUpdater.checkForUpdate()
+                                if (res.updateAvailable && res.info != null) {
+                                    availableUpdate = res.info
+                                    updateStatusText = "Найдена v${res.latestVersion}"
+                                } else {
+                                    updateStatusText = res.error ?: "Установлена последняя версия (v${res.currentVersion})"
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Обновления", fontSize = 12.sp)
+                    }
                 }
 
                 if (syncState.transferProgress != null) {

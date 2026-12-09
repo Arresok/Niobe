@@ -33,9 +33,26 @@ android {
         versionName = niobeVersion
     }
 
+    val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val hasReleaseKs = !ksPath.isNullOrBlank() && file(ksPath).exists()
+
+    signingConfigs {
+        if (hasReleaseKs) {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: ""
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: ""
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: ""
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (hasReleaseKs) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

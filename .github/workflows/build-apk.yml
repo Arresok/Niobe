@@ -32,12 +32,26 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Assemble Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build APK (release if keystore configured, else debug)
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/release.keystore"
+            export ANDROID_KEYSTORE_PATH="${{ runner.temp }}/release.keystore"
+            gradle assembleRelease --no-daemon --stacktrace
+            cp app/build/outputs/apk/release/app-release.apk "${{ runner.temp }}/NiobeCompanion-android.apk"
+          else
+            gradle assembleDebug --no-daemon --stacktrace
+            cp app/build/outputs/apk/debug/app-debug.apk "${{ runner.temp }}/NiobeCompanion-android.apk"
+          fi
 
-      - name: Upload Debug APK artifact
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NiobeCompanion-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: NiobeCompanion-android-apk
+          path: ${{ runner.temp }}/NiobeCompanion-android.apk
           if-no-files-found: error
