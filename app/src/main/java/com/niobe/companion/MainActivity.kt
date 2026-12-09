@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -87,6 +88,8 @@ import com.journeyapps.barcodescanner.ScanOptions
 import com.niobe.companion.protocol.PairingQrPayload
 import com.niobe.companion.protocol.SyncJson
 import com.niobe.companion.service.NiobeForegroundService
+import com.niobe.companion.sync.DiscoveredPc
+import com.niobe.companion.sync.LanDiscovery
 import com.niobe.companion.sync.NiobeSyncClient
 import com.niobe.companion.update.AppUpdater
 import com.niobe.companion.update.UpdateInfo
@@ -142,6 +145,8 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     var isUpdating by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableFloatStateOf(0f) }
+    var discoveredPcs by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
+    var isScanningLan by remember { mutableStateOf(false) }
     var permTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -636,6 +641,57 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                         Icon(Icons.Rounded.ContentPasteGo, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Вставить конфиг", fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = {
+                        if (isScanningLan) return@OutlinedButton
+                        isScanningLan = true
+                        scope.launch {
+                            val list = LanDiscovery.discoverPcs()
+                            discoveredPcs = list
+                            isScanningLan = false
+                            if (list.isEmpty()) {
+                                Toast.makeText(context, "ПК в Wi-Fi не найдены (включите синхронизацию в Niobe на ПК)", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Rounded.Wifi, contentDescription = null, tint = Color(0xFF30D158), modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (isScanningLan) "Поиск ПК в Wi-Fi..." else "Найти ПК в Wi-Fi (Direct Mode)", fontSize = 12.sp)
+                }
+
+                if (discoveredPcs.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        discoveredPcs.forEach { pc ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF1A222E))
+                                    .border(1.dp, Color(0xFF324668), RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        localServerInput = pc.localUrl
+                                        Toast.makeText(context, "Выбран ${pc.deviceName}: ${pc.localUrl}", Toast.LENGTH_SHORT).show()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Computer, contentDescription = null, tint = Color(0xFF8EA2FF), modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(pc.deviceName.ifBlank { "Niobe ПК" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(pc.localUrl, color = Color(0xFF7EE098), fontSize = 11.sp)
+                                }
+                                Text("Выбрать", color = Color(0xFF8EA2FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                 }
 
