@@ -145,13 +145,18 @@ class ScreenshotWatcher(context: Context) {
                         name.contains("screenshot", ignoreCase = true)
                     if (!isScreenshot) continue
 
-                    synchronized(seenIds) {
-                        if (!seenIds.add(id)) continue
-                        if (seenIds.size > 120) {
-                            val first = seenIds.first()
-                            seenIds.remove(first)
+                    val addedNew = synchronized(seenIds) {
+                        if (seenIds.add(id)) {
+                            if (seenIds.size > 120) {
+                                val first = seenIds.first()
+                                seenIds.remove(first)
+                            }
+                            true
+                        } else {
+                            false
                         }
                     }
+                    if (!addedNew) continue
 
                     foundUris += ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
                 }
