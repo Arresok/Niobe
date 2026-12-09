@@ -15,13 +15,15 @@ namespace Niobe.SyncServer
     public sealed class SyncSession
     {
         public string ConnectionId { get; } = Guid.NewGuid().ToString("N");
+        public string RoomId { get; }
         public WebSocket Socket { get; }
         public SemaphoreSlim SendLock { get; } = new(1, 1);
         public SyncDeviceInfo Device { get; set; } = new() { Online = true, LastSeenUtc = DateTimeOffset.UtcNow };
 
-        public SyncSession(WebSocket socket)
+        public SyncSession(WebSocket socket, string roomId)
         {
             Socket = socket;
+            RoomId = string.IsNullOrWhiteSpace(roomId) ? "default" : roomId;
         }
     }
 
@@ -30,16 +32,19 @@ namespace Niobe.SyncServer
         private const int MaxWebSocketMessageBytes = 16 * 1024 * 1024;
         private readonly ConcurrentDictionary<string, SyncSession> _sessions = new();
 
-        public IReadOnlyList<SyncDeviceInfo> GetOnlineDevicesSnapshot() =>
+        public IReadOnlyList<SyncDeviceInfo> GetOnlineDevicesSnapshot(string? roomId = null) =>
             _sessions.Values
-                .Where(s => !string.IsNullOrWhiteSpace(s.Device.DeviceId) && s.Socket.State == WebSocketState.Open)
+                .Where(s =>
+                    !string.IsNullOrWhiteSpace(s.Device.DeviceId) &&
+                    s.Socket.State == WebSocketState.Open &&
+                    (string.IsNullOrWhiteSpace(roomId) || string.Equals(s.RoomId, roomId, StringComparison.OrdinalIgnoreCase)))
                 .Select(s => s.Device)
                 .OrderBy(d => d.DeviceName, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        public async Task HandleConnectionAsync(WebSocket socket, CancellationToken ct)
+        public async Task HandleConnectionAsync(WebSocket socket, string roomId, CancellationToken ct)
         {
-            var session = new SyncSession(socket);
+            var session = new SyncSession(socket, roomId);
             _sessions[session.ConnectionId] = session;
 
             var buffer = new byte[64 * 1024];
@@ -85,7 +90,7 @@ namespace Niobe.SyncServer
                 session.SendLock.Dispose();
                 if (!string.IsNullOrWhiteSpace(session.Device.DeviceId))
                 {
-                    await BroadcastDevicesAsync();
+                    await BroadcastDevicesAsync(session.RoomId);
                 }
             }
         }
@@ -125,10 +130,11 @@ namespace Niobe.SyncServer
                     if (string.IsNullOrWhiteSpace(devName))
                         devName = "Device";
 
-                    // Close any stale duplicate socket with the same DeviceId
+                    // Close any stale duplicate socket with the same DeviceId in this room
                     foreach (var other in _sessions.Values)
                     {
                         if (other.ConnectionId != sender.ConnectionId &&
+                            string.Equals(other.RoomId, sender.RoomId, StringComparison.OrdinalIgnoreCase) &&
                             string.Equals(other.Device.DeviceId, devId, StringComparison.OrdinalIgnoreCase))
                         {
                             _sessions.TryRemove(other.ConnectionId, out _);
@@ -150,7 +156,7 @@ namespace Niobe.SyncServer
                         LastSeenUtc = DateTimeOffset.UtcNow
                     };
 
-                    await BroadcastDevicesAsync();
+                    await BroadcastDevicesAsync(sender.RoomId);
                     break;
 
                 case SyncMessageTypes.DeviceStatus:
@@ -163,7 +169,7 @@ namespace Niobe.SyncServer
                             {
                                 sender.Device.BatteryPercent = status.BatteryPercent;
                                 sender.Device.IsCharging = status.IsCharging;
-                                await BroadcastDevicesAsync();
+                                await BroadcastDevicesAsync(sender.RoomId);
                             }
                         }
                     }
@@ -189,21 +195,22 @@ namespace Niobe.SyncServer
                     if (string.IsNullOrWhiteSpace(envelope.FromDeviceName))
                         envelope.FromDeviceName = sender.Device.DeviceName;
 
-                    await RouteEnvelopeAsync(sender.ConnectionId, envelope, ct);
+                    await RouteEnvelopeAsync(sender.ConnectionId, sender.RoomId, envelope, ct);
                     break;
             }
         }
 
-        public async Task BroadcastServerMessageAsync(SyncEnvelope envelope, CancellationToken ct = default)
+        public async Task BroadcastServerMessageAsync(SyncEnvelope envelope, string roomId, CancellationToken ct = default)
         {
-            await RouteEnvelopeAsync(senderConnectionId: string.Empty, envelope, ct);
+            await RouteEnvelopeAsync(senderConnectionId: string.Empty, roomId: roomId, envelope, ct);
         }
 
-        private async Task RouteEnvelopeAsync(string senderConnectionId, SyncEnvelope envelope, CancellationToken ct)
+        private async Task RouteEnvelopeAsync(string senderConnectionId, string roomId, SyncEnvelope envelope, CancellationToken ct)
         {
             byte[] payloadBytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope, SyncJson.Options));
             var targets = _sessions.Values.Where(s =>
                 s.ConnectionId != senderConnectionId &&
+                string.Equals(s.RoomId, roomId, StringComparison.OrdinalIgnoreCase) &&
                 s.Socket.State == WebSocketState.Open &&
                 (string.IsNullOrWhiteSpace(envelope.TargetDeviceId) ||
                  string.Equals(s.Device.DeviceId, envelope.TargetDeviceId, StringComparison.OrdinalIgnoreCase)));
@@ -212,9 +219,9 @@ namespace Niobe.SyncServer
             await Task.WhenAll(tasks);
         }
 
-        private async Task BroadcastDevicesAsync()
+        private async Task BroadcastDevicesAsync(string roomId)
         {
-            var devices = GetOnlineDevicesSnapshot().ToList();
+            var devices = GetOnlineDevicesSnapshot(roomId).ToList();
             var envelope = new SyncEnvelope
             {
                 Type = SyncMessageTypes.Devices,
@@ -227,7 +234,7 @@ namespace Niobe.SyncServer
 
             byte[] bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(envelope, SyncJson.Options));
             var tasks = _sessions.Values
-                .Where(s => s.Socket.State == WebSocketState.Open)
+                .Where(s => s.Socket.State == WebSocketState.Open && string.Equals(s.RoomId, roomId, StringComparison.OrdinalIgnoreCase))
                 .Select(s => SendBytesAsync(s, bytes, CancellationToken.None));
             await Task.WhenAll(tasks);
         }
