@@ -430,7 +430,291 @@ namespace Niobe.Windows
 
             // Row 3: Auto-dismiss countdown strip
             var progressScale = new ScaleTransform(1.0, 1.0);
-            var progressTrack = new Border
+            var progressTrack = CreateCountdownStrip(accent, progressScale);
+            Grid.SetRow(progressTrack, 3);
+            contentRoot.Children.Add(progressTrack);
+
+            Grid.SetColumn(contentRoot, 1);
+            outerGrid.Children.Add(contentRoot);
+            card.Child = outerGrid;
+
+            EnqueueToastCard(
+                card,
+                slideTransform,
+                progressScale,
+                durationMs,
+                payload.NotificationId,
+                fromDeviceId,
+                replyRow,
+                closeBtn);
+        }
+
+        public void ShowPairingRequest(
+            string requestId,
+            string deviceName,
+            string remoteIp,
+            string verificationCode,
+            Action<bool> onDecision)
+        {
+            Color accent = Color.FromRgb(48, 209, 88);
+            bool decided = false;
+            void Decide(bool approved)
+            {
+                if (decided) return;
+                decided = true;
+                try { onDecision(approved); } catch { }
+            }
+
+            var slideTransform = new TranslateTransform(64, 0);
+            var (card, contentRoot, headerLeft, closeBtn) = CreateCardScaffold(
+                accent,
+                slideTransform,
+                iconGlyph: "\uE8EA",
+                headerLabel: "Запрос подключения",
+                badgeText: string.IsNullOrWhiteSpace(remoteIp) ? null : remoteIp);
+
+            var infoStack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            infoStack.Children.Add(new TextBlock
+            {
+                Text = $"Устройство «{deviceName}» хочет подключиться к этому ПК",
+                Foreground = Brushes.White,
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 0, 0, 8)
+            });
+
+            string formattedCode = verificationCode.Length == 6
+                ? $"{verificationCode[..3]} {verificationCode[3..]}"
+                : verificationCode;
+
+            var codeBox = new Border
+            {
+                Background = UiBrushes.Get(18, 26, 22),
+                BorderBrush = UiBrushes.Get(Color.FromArgb(130, accent.R, accent.G, accent.B)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 8, 12, 8),
+                Child = new StackPanel
+                {
+                    Children =
+                    {
+                        new TextBlock
+                        {
+                            Text = formattedCode,
+                            Foreground = UiBrushes.Get(126, 224, 152),
+                            FontSize = 21,
+                            FontWeight = FontWeights.Bold,
+                            HorizontalAlignment = HorizontalAlignment.Center
+                        },
+                        new TextBlock
+                        {
+                            Text = "Сверьте код на телефоне перед подтверждением",
+                            Foreground = UiBrushes.Get(172, 182, 196),
+                            FontSize = 10,
+                            HorizontalAlignment = HorizontalAlignment.Center,
+                            Margin = new Thickness(0, 2, 0, 0)
+                        }
+                    }
+                }
+            };
+            infoStack.Children.Add(codeBox);
+            Grid.SetRow(infoStack, 1);
+            contentRoot.Children.Add(infoStack);
+
+            var buttonsRow = new WrapPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 0, 0, 9)
+            };
+
+            var approveBtn = CreateActionPill(accent, new TextBlock
+            {
+                Text = "Разрешить",
+                Foreground = Brushes.White,
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            approveBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                Decide(true);
+                var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                if (entry != null) DismissToast(entry, notifyRemote: false);
+            };
+            buttonsRow.Children.Add(approveBtn);
+
+            var rejectBtn = CreateSecondaryPill("Отклонить");
+            rejectBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                Decide(false);
+                var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                if (entry != null) DismissToast(entry, notifyRemote: false);
+            };
+            buttonsRow.Children.Add(rejectBtn);
+
+            Grid.SetRow(buttonsRow, 2);
+            contentRoot.Children.Add(buttonsRow);
+
+            var progressScale = new ScaleTransform(1.0, 1.0);
+            var progressTrack = CreateCountdownStrip(accent, progressScale);
+            Grid.SetRow(progressTrack, 3);
+            contentRoot.Children.Add(progressTrack);
+
+            EnqueueToastCard(
+                card,
+                slideTransform,
+                progressScale,
+                durationMs: 60000.0,
+                notificationId: "pair-" + requestId,
+                fromDeviceId: string.Empty,
+                replyRow: null,
+                closeBtn: closeBtn,
+                onDismissed: () => Decide(false));
+        }
+
+        private static (Border Card, Grid ContentRoot, StackPanel HeaderLeft, Border CloseBtn) CreateCardScaffold(
+            Color accent,
+            TranslateTransform slideTransform,
+            string iconGlyph,
+            string headerLabel,
+            string? badgeText)
+        {
+            var card = new Border
+            {
+                Background = UiBrushes.Get(Color.FromArgb(242, 16, 16, 20)),
+                BorderBrush = UiBrushes.Get(46, 46, 60),
+                BorderThickness = new Thickness(1.1),
+                CornerRadius = new CornerRadius(16),
+                Margin = new Thickness(0, 0, 0, 10),
+                ClipToBounds = true,
+                Opacity = 0.0,
+                RenderTransform = slideTransform,
+                SnapsToDevicePixels = true,
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 24,
+                    ShadowDepth = 4,
+                    Opacity = 0.75
+                }
+            };
+
+            var outerGrid = new Grid();
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
+            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var accentBar = new Border
+            {
+                Background = UiBrushes.Get(accent),
+                CornerRadius = new CornerRadius(1.5)
+            };
+            Grid.SetColumn(accentBar, 0);
+            outerGrid.Children.Add(accentBar);
+
+            var contentRoot = new Grid { Margin = new Thickness(12, 10, 12, 0) };
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var headerLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            headerLeft.Children.Add(new Border
+            {
+                Width = 20,
+                Height = 20,
+                CornerRadius = new CornerRadius(6),
+                Background = UiBrushes.Get(26, 26, 36),
+                BorderBrush = UiBrushes.Get(46, 46, 62),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 7, 0),
+                Child = new TextBlock
+                {
+                    Text = iconGlyph,
+                    FontFamily = UiBrushes.FluentIconFont,
+                    Foreground = UiBrushes.Get(accent),
+                    FontSize = 10.5,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            });
+
+            headerLeft.Children.Add(new TextBlock
+            {
+                Text = headerLabel,
+                Foreground = UiBrushes.Get(196, 196, 212),
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 155,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+
+            if (!string.IsNullOrWhiteSpace(badgeText))
+            {
+                headerLeft.Children.Add(new Border
+                {
+                    Background = UiBrushes.Get(26, 26, 36),
+                    BorderBrush = UiBrushes.Get(42, 42, 56),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(7, 0, 0, 0),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Child = new TextBlock
+                    {
+                        Text = badgeText,
+                        Foreground = UiBrushes.Get(142, 162, 255),
+                        FontSize = 9.5,
+                        FontWeight = FontWeights.SemiBold,
+                        MaxWidth = 105,
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    }
+                });
+            }
+
+            Grid.SetColumn(headerLeft, 0);
+            headerGrid.Children.Add(headerLeft);
+
+            var closeBtn = new Border
+            {
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(7),
+                Background = UiBrushes.Get(24, 24, 30),
+                BorderBrush = UiBrushes.Get(40, 40, 50),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = "Закрыть",
+                Child = new TextBlock
+                {
+                    Text = "\uE711",
+                    FontFamily = UiBrushes.FluentIconFont,
+                    Foreground = UiBrushes.Get(170, 170, 188),
+                    FontSize = 9,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            Grid.SetColumn(closeBtn, 1);
+            headerGrid.Children.Add(closeBtn);
+            Grid.SetRow(headerGrid, 0);
+            contentRoot.Children.Add(headerGrid);
+
+            Grid.SetColumn(contentRoot, 1);
+            outerGrid.Children.Add(contentRoot);
+            card.Child = outerGrid;
+            return (card, contentRoot, headerLeft, closeBtn);
+        }
+
+        private static Border CreateCountdownStrip(Color accent, ScaleTransform progressScale) =>
+            new()
             {
                 Height = 2.5,
                 Margin = new Thickness(0, 0, 0, 8),
@@ -444,23 +728,29 @@ namespace Niobe.Windows
                     RenderTransform = progressScale
                 }
             };
-            Grid.SetRow(progressTrack, 3);
-            contentRoot.Children.Add(progressTrack);
 
-            Grid.SetColumn(contentRoot, 1);
-            outerGrid.Children.Add(contentRoot);
-            card.Child = outerGrid;
-
+        private void EnqueueToastCard(
+            Border card,
+            TranslateTransform slideTransform,
+            ScaleTransform progressScale,
+            double durationMs,
+            string notificationId,
+            string fromDeviceId,
+            Grid? replyRow,
+            Border closeBtn,
+            Action? onDismissed = null)
+        {
             var toastEntry = new ToastEntry
             {
-                NotificationId = payload.NotificationId,
+                NotificationId = notificationId,
                 FromDeviceId = fromDeviceId,
                 Card = card,
                 SlideTransform = slideTransform,
                 ProgressScale = progressScale,
                 ReplyRow = replyRow,
                 RemainingMs = durationMs,
-                TotalMs = durationMs
+                TotalMs = durationMs,
+                OnDismissed = onDismissed
             };
 
             toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(50);
@@ -482,7 +772,7 @@ namespace Niobe.Windows
             closeBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
-                DismissToast(toastEntry, notifyRemote: true);
+                DismissToast(toastEntry, notifyRemote: !string.IsNullOrWhiteSpace(fromDeviceId));
             };
 
             _activeToasts.Add(toastEntry);
@@ -523,6 +813,8 @@ namespace Niobe.Windows
             if (entry.IsClosing) return;
             entry.IsClosing = true;
             entry.Timer.Stop();
+
+            try { entry.OnDismissed?.Invoke(); } catch { }
 
             if (notifyRemote && !string.IsNullOrWhiteSpace(entry.NotificationId))
             {
@@ -691,6 +983,7 @@ namespace Niobe.Windows
             public double TotalMs { get; init; }
             public bool IsHovered { get; set; }
             public bool IsClosing { get; set; }
+            public Action? OnDismissed { get; init; }
         }
     }
 }

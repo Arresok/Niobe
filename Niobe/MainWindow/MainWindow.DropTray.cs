@@ -42,6 +42,7 @@ namespace Niobe
             if (_syncEventsBound.Add("bound"))
             {
                 _clipboardService.LocalEntryCaptured += OnLocalClipboardCapturedForSync;
+                _directSyncHost.PairingRequested += OnDirectPairingRequested;
                 BindSyncClientEvents(_syncService);
                 BindSyncClientEvents(_directSyncClient);
             }
@@ -180,7 +181,11 @@ namespace Niobe
             bool isDirectMode = !string.Equals(_settings.SyncMode, "Server", StringComparison.OrdinalIgnoreCase);
             if (isDirectMode)
             {
-                await _directSyncHost.StartAsync(_settings.SyncDirectPort, _settings.SyncSecret, _settings.SyncDeviceName);
+                await _directSyncHost.StartAsync(
+                    _settings.SyncDirectPort,
+                    _settings.SyncSecret,
+                    _settings.SyncDeviceName,
+                    _settings.SyncServerUrl);
 
                 if (_directSyncHost.IsRunning)
                 {
@@ -350,6 +355,33 @@ namespace Niobe
                 if (_syncService.IsConnected)
                     _ = _syncService.SendClipboardTextAsync(entry.Text);
             }
+        }
+
+        private void OnDirectPairingRequested(LocalDirectSyncHost.DirectPairingRequestInfo req)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                var host = EnsureToastHostWindow();
+                host.ShowPairingRequest(
+                    req.RequestId,
+                    req.DeviceName,
+                    req.RemoteIp,
+                    req.VerificationCode,
+                    approved =>
+                    {
+                        if (approved)
+                        {
+                            if (_directSyncHost.ApprovePairing(req.RequestId))
+                            {
+                                ShowInfoBanner($"Подключено устройство «{req.DeviceName}»", isError: false, durationSeconds: 4.0);
+                            }
+                        }
+                        else
+                        {
+                            _directSyncHost.RejectPairing(req.RequestId);
+                        }
+                    });
+            });
         }
 
         private void OnSyncNotificationReceived(NotificationSyncPayload payload, string fromDeviceId, string fromDeviceName)

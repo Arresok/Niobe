@@ -22,9 +22,37 @@ namespace Niobe.Services
     {
         private const int DiscoveryUdpPort = 7891;
         private const long MaxFileBytes = 250L * 1024 * 1024;
+        private const int MaxPairingBodyBytes = 16 * 1024;
         private const int MaxWebSocketMessageBytes = 16 * 1024 * 1024;
         private const int FileTtlMinutes = 30;
         private static readonly Regex SafeIdRegex = new(@"^[a-zA-Z0-9]{1,64}$", RegexOptions.Compiled);
+
+        public sealed record DirectPairingRequestInfo(
+            string RequestId,
+            string DeviceName,
+            string RemoteIp,
+            string VerificationCode,
+            DateTimeOffset ExpiresAtUtc);
+
+        private sealed class PendingPairingRequest
+        {
+            public string RequestId { get; init; } = string.Empty;
+            public string DeviceName { get; init; } = string.Empty;
+            public string RemoteIp { get; init; } = string.Empty;
+            public string VerificationCode { get; init; } = string.Empty;
+            public string PairingKeyHex { get; init; } = string.Empty;
+            public string Status { get; set; } = "pending";
+            public string? EncryptedConfig { get; set; }
+            public DateTimeOffset ExpiresAtUtc { get; set; }
+            public readonly object Gate = new();
+        }
+
+        private sealed class PairRequestBody
+        {
+            public string DeviceName { get; set; } = string.Empty;
+            public string Platform { get; set; } = string.Empty;
+            public string ClientPublicKey { get; set; } = string.Empty;
+        }
 
         private sealed class DirectSession
         {
@@ -51,8 +79,11 @@ namespace Niobe.Services
 
         private readonly ConcurrentDictionary<string, DirectSession> _sessions = new();
         private readonly ConcurrentDictionary<string, StoredDirectFile> _files = new();
+        private readonly ConcurrentDictionary<string, PendingPairingRequest> _pairingRequests = new();
         private readonly string _uploadsDir;
         private readonly SemaphoreSlim _lifecycleLock = new(1, 1);
+
+        public event Action<DirectPairingRequestInfo>? PairingRequested;
 
         private TcpListener? _tcpListener;
         private UdpClient? _udpListener;
@@ -62,6 +93,7 @@ namespace Niobe.Services
         private Task? _cleanupTask;
 
         private string _secret = string.Empty;
+        private string _fallbackRelayUrl = string.Empty;
         private byte[] _expectedAuthBytes = Array.Empty<byte>();
         private string _deviceName = Environment.MachineName;
         private int _port = 7890;
@@ -81,7 +113,7 @@ namespace Niobe.Services
             Directory.CreateDirectory(_uploadsDir);
         }
 
-        public async Task StartAsync(int port, string syncSecret, string deviceName)
+        public async Task StartAsync(int port, string syncSecret, string deviceName, string? fallbackRelayUrl = null)
         {
             if (_disposed) return;
 
@@ -92,6 +124,7 @@ namespace Niobe.Services
 
                 _port = Math.Clamp(port, 1024, 65535);
                 _secret = (syncSecret ?? string.Empty).Trim();
+                _fallbackRelayUrl = (fallbackRelayUrl ?? string.Empty).Trim();
                 _deviceName = string.IsNullOrWhiteSpace(deviceName) ? Environment.MachineName : deviceName.Trim();
                 _expectedAuthBytes = Encoding.UTF8.GetBytes(SyncCryptoHelper.ComputeAuthKey(_secret));
                 LastError = null;
@@ -179,6 +212,7 @@ namespace Niobe.Services
                 try { session.Socket.Dispose(); } catch { }
             }
             _sessions.Clear();
+            _pairingRequests.Clear();
 
             if (_acceptTask != null)
             {
@@ -283,6 +317,18 @@ namespace Niobe.Services
                             onlineDevices = GetOnlineDevicesSnapshot().Count
                         }, SyncJson.Options);
                         await WriteJsonResponseAsync(netStream, 200, "OK", json, ct).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (req.Method == "POST" && req.Path == "/pair/request")
+                    {
+                        await HandlePairRequestAsync(tcp, netStream, req, ct).ConfigureAwait(false);
+                        return;
+                    }
+
+                    if (req.Method == "GET" && req.Path == "/pair/status")
+                    {
+                        await HandlePairStatusAsync(netStream, req, ct).ConfigureAwait(false);
                         return;
                     }
 
@@ -424,6 +470,281 @@ namespace Niobe.Services
 
             string json = JsonSerializer.Serialize(offer, SyncJson.Options);
             await WriteJsonResponseAsync(netStream, 200, "OK", json, ct).ConfigureAwait(false);
+        }
+
+        public bool ApprovePairing(string requestId)
+        {
+            if (string.IsNullOrWhiteSpace(requestId) || !_pairingRequests.TryGetValue(requestId, out var entry))
+                return false;
+
+            lock (entry.Gate)
+            {
+                if (entry.ExpiresAtUtc <= DateTimeOffset.UtcNow || !string.Equals(entry.Status, "pending", StringComparison.Ordinal))
+                    return false;
+
+                string? lanIp = GetPreferredLanIpAddress();
+                if (!string.IsNullOrEmpty(lanIp))
+                {
+                    LocalUrl = $"http://{lanIp}:{_port}";
+                }
+                string effectiveLocalUrl = !string.IsNullOrEmpty(lanIp) ? $"http://{lanIp}:{_port}" : LocalUrl;
+
+                var qrPayload = new PairingQrPayload
+                {
+                    ServerUrl = _fallbackRelayUrl,
+                    LocalServerUrl = effectiveLocalUrl,
+                    SyncSecret = _secret,
+                    Version = UpdateService.GetCurrentVersionString()
+                };
+                string plainJson = JsonSerializer.Serialize(qrPayload, SyncJson.Options);
+                entry.EncryptedConfig = SyncCryptoHelper.EncryptString(plainJson, entry.PairingKeyHex);
+                entry.Status = "approved";
+                entry.ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(20);
+                return true;
+            }
+        }
+
+        public bool RejectPairing(string requestId)
+        {
+            if (string.IsNullOrWhiteSpace(requestId) || !_pairingRequests.TryGetValue(requestId, out var entry))
+                return false;
+
+            lock (entry.Gate)
+            {
+                if (!string.Equals(entry.Status, "pending", StringComparison.Ordinal))
+                    return false;
+
+                entry.Status = "rejected";
+                entry.ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(15);
+                return true;
+            }
+        }
+
+        private async Task HandlePairRequestAsync(TcpClient tcp, NetworkStream netStream, HttpRequestHead req, CancellationToken ct)
+        {
+            PurgeExpiredPairingRequests();
+            if (_pairingRequests.Count >= 3)
+            {
+                await WriteSimpleResponseAsync(netStream, 429, "Too Many Requests", "Too many active pairing requests", ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_secret))
+            {
+                await WriteSimpleResponseAsync(netStream, 503, "Service Unavailable", "SyncSecret is not configured", ct).ConfigureAwait(false);
+                return;
+            }
+
+            byte[]? bodyBytes = await ReadBoundedRequestBodyAsync(netStream, req, MaxPairingBodyBytes, ct).ConfigureAwait(false);
+            if (bodyBytes == null)
+            {
+                await WriteSimpleResponseAsync(netStream, 400, "Bad Request", "Invalid pairing request body", ct).ConfigureAwait(false);
+                return;
+            }
+
+            PairRequestBody? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize<PairRequestBody>(bodyBytes, SyncJson.Options);
+            }
+            catch
+            {
+                parsed = null;
+            }
+
+            if (parsed == null || string.IsNullOrWhiteSpace(parsed.ClientPublicKey))
+            {
+                await WriteSimpleResponseAsync(netStream, 400, "Bad Request", "Missing clientPublicKey", ct).ConfigureAwait(false);
+                return;
+            }
+
+            string canonicalClientPub;
+            string serverPubB64;
+            byte[] sharedSecretZ;
+            try
+            {
+                byte[] clientPubBytes = Convert.FromBase64String(parsed.ClientPublicKey.Trim());
+                canonicalClientPub = Convert.ToBase64String(clientPubBytes);
+                using var phoneEcdh = ECDiffieHellman.Create();
+                phoneEcdh.ImportSubjectPublicKeyInfo(clientPubBytes, out _);
+
+                using var pcEcdh = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+                serverPubB64 = Convert.ToBase64String(pcEcdh.PublicKey.ExportSubjectPublicKeyInfo());
+                sharedSecretZ = pcEcdh.DeriveRawSecretAgreement(phoneEcdh.PublicKey);
+            }
+            catch
+            {
+                await WriteSimpleResponseAsync(netStream, 400, "Bad Request", "Invalid ECDH P-256 public key", ct).ConfigureAwait(false);
+                return;
+            }
+
+            string requestId = Guid.NewGuid().ToString("N");
+            string pairingKeyHex;
+            string verificationCode;
+            try
+            {
+                byte[] pairInput = CombineBytes(
+                    Encoding.UTF8.GetBytes("niobe-pair-v1:"),
+                    sharedSecretZ,
+                    Encoding.UTF8.GetBytes(":" + requestId));
+                pairingKeyHex = Convert.ToHexString(SHA256.HashData(pairInput)).ToLowerInvariant();
+
+                byte[] sasInput = CombineBytes(
+                    Encoding.UTF8.GetBytes("niobe-sas-v1:"),
+                    sharedSecretZ,
+                    Encoding.UTF8.GetBytes($":{requestId}:{canonicalClientPub}:{serverPubB64}"));
+                byte[] sasHash = SHA256.HashData(sasInput);
+                uint sasVal = (uint)(((sasHash[0] & 0x7F) << 24) | (sasHash[1] << 16) | (sasHash[2] << 8) | sasHash[3]);
+                verificationCode = (sasVal % 1_000_000U).ToString("D6", CultureInfo.InvariantCulture);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(sharedSecretZ);
+            }
+
+            string safeDeviceName = string.IsNullOrWhiteSpace(parsed.DeviceName)
+                ? "Android"
+                : parsed.DeviceName.Trim();
+            if (safeDeviceName.Length > 64) safeDeviceName = safeDeviceName[..64];
+
+            string remoteIp = (tcp.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? string.Empty;
+            var expiresAt = DateTimeOffset.UtcNow.AddSeconds(60);
+
+            var pending = new PendingPairingRequest
+            {
+                RequestId = requestId,
+                DeviceName = safeDeviceName,
+                RemoteIp = remoteIp,
+                VerificationCode = verificationCode,
+                PairingKeyHex = pairingKeyHex,
+                Status = "pending",
+                ExpiresAtUtc = expiresAt
+            };
+            _pairingRequests[requestId] = pending;
+
+            try
+            {
+                PairingRequested?.Invoke(new DirectPairingRequestInfo(
+                    requestId,
+                    safeDeviceName,
+                    remoteIp,
+                    verificationCode,
+                    expiresAt));
+            }
+            catch { }
+
+            string responseJson = JsonSerializer.Serialize(new
+            {
+                requestId,
+                pcName = _deviceName,
+                serverPublicKey = serverPubB64,
+                expiresInSeconds = 60
+            }, SyncJson.Options);
+            await WriteJsonResponseAsync(netStream, 200, "OK", responseJson, ct).ConfigureAwait(false);
+        }
+
+        private async Task HandlePairStatusAsync(NetworkStream netStream, HttpRequestHead req, CancellationToken ct)
+        {
+            if (!req.Query.TryGetValue("id", out string? requestId) ||
+                string.IsNullOrWhiteSpace(requestId) ||
+                !SafeIdRegex.IsMatch(requestId) ||
+                !_pairingRequests.TryGetValue(requestId, out var entry))
+            {
+                string expiredJson = JsonSerializer.Serialize(new { status = "expired", encryptedConfig = (string?)null }, SyncJson.Options);
+                await WriteJsonResponseAsync(netStream, 200, "OK", expiredJson, ct).ConfigureAwait(false);
+                return;
+            }
+
+            string respStatus;
+            string? encCfg = null;
+            lock (entry.Gate)
+            {
+                if (entry.ExpiresAtUtc <= DateTimeOffset.UtcNow)
+                {
+                    _pairingRequests.TryRemove(requestId, out _);
+                    respStatus = "expired";
+                }
+                else if (string.Equals(entry.Status, "approved", StringComparison.Ordinal))
+                {
+                    _pairingRequests.TryRemove(requestId, out _);
+                    respStatus = "approved";
+                    encCfg = entry.EncryptedConfig;
+                }
+                else if (string.Equals(entry.Status, "rejected", StringComparison.Ordinal))
+                {
+                    _pairingRequests.TryRemove(requestId, out _);
+                    respStatus = "rejected";
+                }
+                else
+                {
+                    respStatus = "pending";
+                }
+            }
+
+            string json = JsonSerializer.Serialize(new { status = respStatus, encryptedConfig = encCfg }, SyncJson.Options);
+            await WriteJsonResponseAsync(netStream, 200, "OK", json, ct).ConfigureAwait(false);
+        }
+
+        private async Task<byte[]?> ReadBoundedRequestBodyAsync(NetworkStream netStream, HttpRequestHead req, int maxBytes, CancellationToken ct)
+        {
+            bool isChunked = req.Headers.TryGetValue("Transfer-Encoding", out string? te) &&
+                             te.Contains("chunked", StringComparison.OrdinalIgnoreCase);
+
+            long contentLength = -1;
+            if (!isChunked &&
+                req.Headers.TryGetValue("Content-Length", out string? clStr) &&
+                long.TryParse(clStr, out long parsedCl))
+            {
+                contentLength = parsedCl;
+            }
+
+            if (!isChunked && (contentLength <= 0 || contentLength > maxBytes))
+                return null;
+
+            try
+            {
+                await using var bodyStream = new PrefixedNetworkStream(netStream, req.BodyPrefix);
+                using var ms = new MemoryStream();
+                if (isChunked)
+                {
+                    await CopyChunkedBodyAsync(bodyStream, ms, sha: null, maxBytes, ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    await CopyFixedBodyAsync(bodyStream, ms, sha: null, contentLength, ct).ConfigureAwait(false);
+                }
+                return ms.ToArray();
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private void PurgeExpiredPairingRequests()
+        {
+            var now = DateTimeOffset.UtcNow;
+            foreach (var kv in _pairingRequests)
+            {
+                if (kv.Value.ExpiresAtUtc <= now)
+                {
+                    _pairingRequests.TryRemove(kv.Key, out _);
+                }
+            }
+        }
+
+        private static byte[] CombineBytes(params byte[][] arrays)
+        {
+            int len = 0;
+            foreach (var a in arrays) len += a.Length;
+            byte[] res = new byte[len];
+            int offset = 0;
+            foreach (var a in arrays)
+            {
+                Buffer.BlockCopy(a, 0, res, offset, a.Length);
+                offset += a.Length;
+            }
+            return res;
         }
 
         private async Task HandleFileDownloadAsync(NetworkStream netStream, string fileId, CancellationToken ct)
@@ -677,6 +998,7 @@ namespace Niobe.Services
                             try { if (File.Exists(kv.Value.DiskPath)) File.Delete(kv.Value.DiskPath); } catch { }
                         }
                     }
+                    PurgeExpiredPairingRequests();
                 }
                 catch (OperationCanceledException)
                 {
@@ -835,8 +1157,8 @@ namespace Niobe.Services
 
         private static async Task<long> CopyFixedBodyAsync(
             PrefixedNetworkStream src,
-            FileStream dst,
-            IncrementalHash sha,
+            Stream dst,
+            IncrementalHash? sha,
             long length,
             CancellationToken ct)
         {
@@ -848,7 +1170,7 @@ namespace Niobe.Services
                 int toRead = (int)Math.Min(buf.Length, remaining);
                 int read = await src.ReadAsync(buf.AsMemory(0, toRead), ct).ConfigureAwait(false);
                 if (read <= 0) throw new EndOfStreamException();
-                sha.AppendData(buf, 0, read);
+                sha?.AppendData(buf, 0, read);
                 await dst.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
                 remaining -= read;
                 written += read;
@@ -858,8 +1180,8 @@ namespace Niobe.Services
 
         private static async Task<long> CopyChunkedBodyAsync(
             PrefixedNetworkStream src,
-            FileStream dst,
-            IncrementalHash sha,
+            Stream dst,
+            IncrementalHash? sha,
             long maxBytes,
             CancellationToken ct)
         {
@@ -893,7 +1215,7 @@ namespace Niobe.Services
                     int toRead = Math.Min(buf.Length, remaining);
                     int read = await src.ReadAsync(buf.AsMemory(0, toRead), ct).ConfigureAwait(false);
                     if (read <= 0) throw new EndOfStreamException();
-                    sha.AppendData(buf, 0, read);
+                    sha?.AppendData(buf, 0, read);
                     await dst.WriteAsync(buf.AsMemory(0, read), ct).ConfigureAwait(false);
                     remaining -= read;
                     written += read;
