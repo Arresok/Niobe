@@ -31,6 +31,8 @@ namespace Niobe
         private readonly List<DropTrayFileItem> _shelfItems = new();
         private readonly Dictionary<string, TextBlock> _deviceChipStatusLabels = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _syncEventsBound = new();
+        private readonly Dictionary<string, DateTime> _seenSyncPayloads = new();
+        private readonly object _seenSyncLock = new();
         private Point _shelfDragStartPoint;
         private bool _shelfDragCandidate;
         private DropTrayFileItem? _shelfDragItem;
@@ -40,77 +42,259 @@ namespace Niobe
             if (_syncEventsBound.Add("bound"))
             {
                 _clipboardService.LocalEntryCaptured += OnLocalClipboardCapturedForSync;
-
-                _syncService.ConnectionStateChanged += (connected, status, activeUrl) =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        OnSyncConnectionStateUpdated(connected, status, activeUrl);
-                    });
-                };
-
-                _syncService.DevicesUpdated += devices =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        RenderShelfDeviceTargets();
-                        OnSyncDevicesUpdatedInSettings();
-                    });
-                };
-
-                _syncService.ClipboardReceived += (payload, fromName) =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        if (!_settings.SyncEnabled || !_settings.SyncClipboard) return;
-                        if (string.Equals(payload.Kind, "image", StringComparison.OrdinalIgnoreCase) && !_settings.SyncClipboardImages)
-                            return;
-
-                        _clipboardService.ApplyRemoteEntry(payload, fromName);
-                    });
-                };
-
-                _syncService.NotificationReceived += (payload, fromId, fromName) =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        OnSyncNotificationReceived(payload, fromId, fromName);
-                    });
-                };
-
-                _syncService.NotificationDismissedRemotely += notifId =>
-                {
-                    Dispatcher.BeginInvoke(() => _toastHostWindow?.DismissById(notifId));
-                };
-
-                _syncService.FileOfferReceived += (offer, fromId, fromName) =>
-                {
-                    _ = HandleIncomingFileOfferAsync(offer, fromId, fromName);
-                };
-
-                _syncService.OpenUrlRequested += (url, fromName) =>
-                {
-                    Dispatcher.BeginInvoke(() =>
-                    {
-                        if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
-                            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-                        {
-                            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
-                        }
-                    });
-                };
+                BindSyncClientEvents(_syncService);
+                BindSyncClientEvents(_directSyncClient);
             }
 
-            _syncService.Configure(_settings);
-            _syncService.Start();
+            ApplySyncSettingsAndReconnect();
             RenderShelfItems();
             RenderShelfDeviceTargets();
         }
 
+        private void BindSyncClientEvents(NiobeSyncService svc)
+        {
+            svc.ConnectionStateChanged += (connected, status, activeUrl) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var summary = GetCombinedConnectionSummary();
+                    OnSyncConnectionStateUpdated(summary.Connected, summary.StatusText, summary.ActiveUrl);
+                });
+            };
+
+            svc.DevicesUpdated += devices =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    RenderShelfDeviceTargets();
+                    RenderShelfItems();
+                    OnSyncDevicesUpdatedInSettings();
+                });
+            };
+
+            svc.ClipboardReceived += (payload, fromName) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!_settings.SyncEnabled || !_settings.SyncClipboard) return;
+                    if (string.Equals(payload.Kind, "image", StringComparison.OrdinalIgnoreCase) && !_settings.SyncClipboardImages)
+                        return;
+
+                    string dedupeKey = "clip:" + (string.IsNullOrEmpty(payload.ContentHash)
+                        ? SyncCryptoHelper.ComputeSha256Hex(payload.Text ?? payload.ImageBase64 ?? "")
+                        : payload.ContentHash);
+                    if (!TryMarkSyncPayloadSeen(dedupeKey)) return;
+
+                    _clipboardService.ApplyRemoteEntry(payload, fromName);
+                });
+            };
+
+            svc.NotificationReceived += (payload, fromId, fromName) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!TryMarkSyncPayloadSeen("notif:" + payload.NotificationId)) return;
+                    OnSyncNotificationReceived(payload, fromId, fromName);
+                });
+            };
+
+            svc.NotificationDismissedRemotely += notifId =>
+            {
+                Dispatcher.BeginInvoke(() => _toastHostWindow?.DismissById(notifId));
+            };
+
+            svc.FileOfferReceived += (offer, fromId, fromName) =>
+            {
+                if (!TryMarkSyncPayloadSeen("file:" + offer.Sha256 + ":" + offer.FileName)) return;
+                _ = HandleIncomingFileOfferAsync(svc, offer, fromId, fromName);
+            };
+
+            svc.OpenUrlRequested += (url, fromName) =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!TryMarkSyncPayloadSeen("url:" + url)) return;
+                    if (Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+                        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                    {
+                        try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
+                    }
+                });
+            };
+        }
+
+        private bool TryMarkSyncPayloadSeen(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return true;
+            var now = DateTime.UtcNow;
+            lock (_seenSyncLock)
+            {
+                if (_seenSyncPayloads.Count > 128)
+                {
+                    foreach (var k in _seenSyncPayloads.Where(kv => kv.Value < now).Select(kv => kv.Key).ToList())
+                    {
+                        _seenSyncPayloads.Remove(k);
+                    }
+                }
+
+                if (_seenSyncPayloads.TryGetValue(key, out var expires) && expires > now)
+                {
+                    return false;
+                }
+
+                _seenSyncPayloads[key] = now.AddSeconds(12);
+                return true;
+            }
+        }
+
         private void ApplySyncSettingsAndReconnect()
         {
-            _syncService.Configure(_settings);
-            _ = _syncService.ReconnectAsync();
+            _ = ApplySyncSettingsInternalAsync();
+        }
+
+        private async Task ApplySyncSettingsInternalAsync()
+        {
+            if (!_settings.SyncEnabled)
+            {
+                await _directSyncClient.StopAsync();
+                await _directSyncHost.StopAsync();
+                _syncService.Configure(_settings);
+                await _syncService.StopAsync();
+
+                await Dispatcher.BeginInvoke(() =>
+                {
+                    var summary = GetCombinedConnectionSummary();
+                    OnSyncConnectionStateUpdated(summary.Connected, summary.StatusText, summary.ActiveUrl);
+                    RenderShelfDeviceTargets();
+                    OnSyncDevicesUpdatedInSettings();
+                });
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(_settings.SyncSecret))
+            {
+                _settings.SyncSecret = SyncCryptoHelper.GenerateSecret();
+                _settingsService.Save();
+            }
+
+            bool isDirectMode = !string.Equals(_settings.SyncMode, "Server", StringComparison.OrdinalIgnoreCase);
+            if (isDirectMode)
+            {
+                await _directSyncHost.StartAsync(_settings.SyncDirectPort, _settings.SyncSecret, _settings.SyncDeviceName);
+
+                if (_directSyncHost.IsRunning)
+                {
+                    var localCfg = new NiobeSettings
+                    {
+                        SyncEnabled = true,
+                        SyncDeviceId = _settings.SyncDeviceId,
+                        SyncDeviceName = _settings.SyncDeviceName,
+                        SyncServerUrl = $"http://127.0.0.1:{_directSyncHost.Port}",
+                        SyncLocalServerUrl = string.Empty,
+                        SyncSecret = _settings.SyncSecret
+                    };
+                    await _directSyncClient.ReconnectAsync(localCfg);
+                }
+                else
+                {
+                    await _directSyncClient.StopAsync();
+                }
+
+                // Hybrid mode: if a fallback remote Relay URL is also entered, run remote client in parallel
+                if (!string.IsNullOrWhiteSpace(_settings.SyncServerUrl))
+                {
+                    var relayCfg = new NiobeSettings
+                    {
+                        SyncEnabled = true,
+                        SyncDeviceId = _settings.SyncDeviceId,
+                        SyncDeviceName = _settings.SyncDeviceName,
+                        SyncServerUrl = _settings.SyncServerUrl,
+                        SyncLocalServerUrl = string.Empty,
+                        SyncSecret = _settings.SyncSecret
+                    };
+                    await _syncService.ReconnectAsync(relayCfg);
+                }
+                else
+                {
+                    _syncService.Configure(new NiobeSettings { SyncEnabled = false });
+                    await _syncService.StopAsync();
+                }
+            }
+            else
+            {
+                await _directSyncClient.StopAsync();
+                await _directSyncHost.StopAsync();
+                await _syncService.ReconnectAsync(_settings);
+            }
+
+            await Dispatcher.BeginInvoke(() =>
+            {
+                var summary = GetCombinedConnectionSummary();
+                OnSyncConnectionStateUpdated(summary.Connected, summary.StatusText, summary.ActiveUrl);
+                RenderShelfDeviceTargets();
+                OnSyncDevicesUpdatedInSettings();
+            });
+        }
+
+        private (bool Connected, string StatusText, string? ActiveUrl) GetCombinedConnectionSummary()
+        {
+            if (!_settings.SyncEnabled)
+                return (false, "Отключено", null);
+
+            bool isDirectMode = !string.Equals(_settings.SyncMode, "Server", StringComparison.OrdinalIgnoreCase);
+            if (isDirectMode)
+            {
+                if (!_directSyncHost.IsRunning)
+                {
+                    return (false, $"Ошибка локального порта: {_directSyncHost.LastError ?? "занят"}", null);
+                }
+
+                string urlSummary = _directSyncHost.LocalUrl;
+                if (_syncService.IsConnected && !string.IsNullOrWhiteSpace(_syncService.ActiveServerUrl))
+                {
+                    urlSummary += $" + Relay ({_syncService.ActiveServerUrl})";
+                    return (true, "Direct + Relay активны", urlSummary);
+                }
+
+                return (_directSyncClient.IsConnected,
+                    _directSyncClient.IsConnected ? "ПК готов (Wi-Fi / LAN)" : _directSyncClient.StatusText,
+                    urlSummary);
+            }
+
+            return (_syncService.IsConnected, _syncService.StatusText, _syncService.ActiveServerUrl);
+        }
+
+        private List<SyncDeviceInfo> GetCombinedRemoteDevices()
+        {
+            var merged = new Dictionary<string, SyncDeviceInfo>(StringComparer.OrdinalIgnoreCase);
+            foreach (var dev in _directSyncClient.RemoteOnlineDevices)
+            {
+                merged[dev.DeviceId] = dev;
+            }
+            foreach (var dev in _syncService.RemoteOnlineDevices)
+            {
+                merged.TryAdd(dev.DeviceId, dev);
+            }
+            return merged.Values.OrderBy(d => d.DeviceName, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private NiobeSyncService ResolveClientForDevice(string? targetDeviceId)
+        {
+            if (!string.IsNullOrWhiteSpace(targetDeviceId) &&
+                _directSyncClient.IsConnected &&
+                _directSyncClient.RemoteOnlineDevices.Any(d => string.Equals(d.DeviceId, targetDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return _directSyncClient;
+            }
+
+            if (!string.IsNullOrWhiteSpace(targetDeviceId) &&
+                _syncService.IsConnected &&
+                _syncService.RemoteOnlineDevices.Any(d => string.Equals(d.DeviceId, targetDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return _syncService;
+            }
+
+            return _directSyncClient.IsConnected ? _directSyncClient : _syncService;
         }
 
         private NotificationToastHostWindow EnsureToastHostWindow()
@@ -123,14 +307,16 @@ namespace Niobe
                 {
                     _ = Task.Run(async () =>
                     {
-                        await _syncService.SendNotificationReplyAsync(targetId, notifId, replyText).ConfigureAwait(false);
+                        var cli = ResolveClientForDevice(targetId);
+                        await cli.SendNotificationReplyAsync(targetId, notifId, replyText).ConfigureAwait(false);
                     });
                 };
                 _toastHostWindow.DismissedByUser += (targetId, notifId) =>
                 {
                     _ = Task.Run(async () =>
                     {
-                        await _syncService.SendNotificationDismissAsync(targetId, notifId).ConfigureAwait(false);
+                        var cli = ResolveClientForDevice(targetId);
+                        await cli.SendNotificationDismissAsync(targetId, notifId).ConfigureAwait(false);
                     });
                 };
             }
@@ -144,19 +330,25 @@ namespace Niobe
 
         private void OnLocalClipboardCapturedForSync(ClipboardEntry entry)
         {
-            if (!_settings.SyncEnabled || !_settings.SyncClipboard || !_syncService.IsConnected)
-                return;
+            if (!_settings.SyncEnabled || !_settings.SyncClipboard) return;
+            if (!_directSyncClient.IsConnected && !_syncService.IsConnected) return;
 
             if (entry.IsImage)
             {
                 if (_settings.SyncClipboardImages && entry.ImageBytes != null && entry.ImageBytes.Length > 0)
                 {
-                    _ = _syncService.SendClipboardImageAsync(entry.ImageBytes, entry.ImageWidth, entry.ImageHeight);
+                    if (_directSyncClient.IsConnected)
+                        _ = _directSyncClient.SendClipboardImageAsync(entry.ImageBytes, entry.ImageWidth, entry.ImageHeight);
+                    if (_syncService.IsConnected)
+                        _ = _syncService.SendClipboardImageAsync(entry.ImageBytes, entry.ImageWidth, entry.ImageHeight);
                 }
             }
             else if (!string.IsNullOrWhiteSpace(entry.Text))
             {
-                _ = _syncService.SendClipboardTextAsync(entry.Text);
+                if (_directSyncClient.IsConnected)
+                    _ = _directSyncClient.SendClipboardTextAsync(entry.Text);
+                if (_syncService.IsConnected)
+                    _ = _syncService.SendClipboardTextAsync(entry.Text);
             }
         }
 
@@ -178,13 +370,13 @@ namespace Niobe
             host.ShowNotification(payload, fromDeviceId, fromDeviceName);
         }
 
-        private async Task HandleIncomingFileOfferAsync(FileOfferPayload offer, string fromDeviceId, string fromDeviceName)
+        private async Task HandleIncomingFileOfferAsync(NiobeSyncService sourceClient, FileOfferPayload offer, string fromDeviceId, string fromDeviceName)
         {
             if (!_settings.SyncEnabled || !_settings.SyncFiles)
                 return;
 
             string destFolder = NiobeSettingsService.GetEffectiveSyncDownloadsFolder(_settings);
-            string? localPath = await _syncService.DownloadFileAsync(offer, destFolder).ConfigureAwait(false);
+            string? localPath = await sourceClient.DownloadFileAsync(offer, destFolder).ConfigureAwait(false);
             if (string.IsNullOrEmpty(localPath) || !File.Exists(localPath))
                 return;
 
@@ -405,7 +597,7 @@ namespace Niobe
             ShelfDevicesPanel.Children.Clear();
             _deviceChipStatusLabels.Clear();
 
-            var remoteDevices = _syncService.RemoteOnlineDevices;
+            var remoteDevices = GetCombinedRemoteDevices();
             if (remoteDevices.Count == 0)
             {
                 ShelfDevicesBar.Visibility = Visibility.Collapsed;
@@ -542,7 +734,8 @@ namespace Niobe
 
         private async Task SendFilesToDeviceAsync(IEnumerable<string> paths, SyncDeviceInfo target)
         {
-            if (!_syncService.IsConnected)
+            var client = ResolveClientForDevice(target.DeviceId);
+            if (!client.IsConnected)
             {
                 ShowInfoBanner("Нет подключения к серверу синхронизации", isError: true, durationSeconds: 4.5);
                 return;
@@ -552,7 +745,7 @@ namespace Niobe
             {
                 if (!File.Exists(raw)) continue;
 
-                bool ok = await _syncService.SendFileAsync(raw, target.DeviceId, progress =>
+                bool ok = await client.SendFileAsync(raw, target.DeviceId, progress =>
                 {
                     Dispatcher.BeginInvoke(() =>
                     {
@@ -600,7 +793,7 @@ namespace Niobe
             var cardBorderNormal = UiBrushes.Get(38, 38, 46);
             var cardBgHover = UiBrushes.Get(30, 30, 38);
             var cardBorderHover = UiBrushes.Get(54, 54, 68);
-            var remoteDevices = _syncService.RemoteOnlineDevices;
+            var remoteDevices = GetCombinedRemoteDevices();
 
             foreach (var item in _shelfItems)
             {
@@ -736,7 +929,11 @@ namespace Niobe
                         }
                         else
                         {
-                            bool ok = await _syncService.SendFileAsync(captured.FilePath, null);
+                            bool ok = false;
+                            if (_directSyncClient.IsConnected && _directSyncClient.RemoteOnlineDevices.Count > 0)
+                                ok |= await _directSyncClient.SendFileAsync(captured.FilePath, null);
+                            if (_syncService.IsConnected && _syncService.RemoteOnlineDevices.Count > 0)
+                                ok |= await _syncService.SendFileAsync(captured.FilePath, null);
                             ShowInfoBanner(ok ? $"Файл отправлен: {captured.FileName}" : "Не удалось отправить файл", isError: !ok, durationSeconds: 4.0);
                         }
                     };

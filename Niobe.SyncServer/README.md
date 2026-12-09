@@ -48,3 +48,15 @@ cd niobe-server/Niobe.SyncServer
 docker compose up -d --build
 docker compose logs -f
 ```
+
+---
+
+## Общий E2EE Relay для множества пользователей (`multi` режим)
+
+По умолчанию сервер работает с одним ключом (`NIOBE_SYNC_RELAY_MODE=single`). Чтобы обслуживать сразу многих пользователей (у каждого свой `SyncSecret` на ПК/телефоне, изолированные комнаты по `SHA256(SyncSecret)` и сквозное E2EE-шифрование):
+
+```bash
+NIOBE_SYNC_RELAY_MODE=multi dotnet /opt/niobe-sync/Niobe.SyncServer.dll
+```
+В этом режиме сервер не хранит и не расшифровывает пользовательские ключи — он просто маршрутизирует зашифрованные сообщения и файлы строго внутри комнаты каждого пользователя.
+

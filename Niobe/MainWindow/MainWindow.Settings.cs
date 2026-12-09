@@ -682,13 +682,31 @@ namespace Niobe
 
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
                         "Включить синхронизацию",
-                        "Подключаться к вашему серверу Niobe SyncServer (ПК / Android)",
+                        "Подключать телефон и другие ПК к Niobe",
                         _settings.SyncEnabled,
                         val =>
                         {
                             _settings.SyncEnabled = val;
                             _settingsService.Save();
                             ApplySyncSettingsAndReconnect();
+                            RenderSettingsCategory(7);
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Режим работы",
+                        "«Напрямую с ПК» работает без внешнего сервера в домашней сети (кабель/Wi-Fi)",
+                        new[]
+                        {
+                            ("Напрямую с ПК (Wi-Fi)", "Direct"),
+                            ("Свой / Relay сервер", "Server")
+                        },
+                        _settings.SyncMode,
+                        val =>
+                        {
+                            _settings.SyncMode = val;
+                            _settingsService.Save();
+                            ApplySyncSettingsAndReconnect();
+                            RenderSettingsCategory(7);
                         }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СЕРВЕР И ПОДКЛЮЧЕНИЕ"));
@@ -3125,12 +3143,13 @@ namespace Niobe
             if (_syncLiveDevicesPanel == null) return;
             _syncLiveDevicesPanel.Children.Clear();
 
-            var devices = _syncService.RemoteOnlineDevices;
+            var devices = GetCombinedRemoteDevices();
             if (devices.Count == 0)
             {
+                bool anyConnected = _directSyncClient.IsConnected || _syncService.IsConnected;
                 _syncLiveDevicesPanel.Children.Add(new TextBlock
                 {
-                    Text = _syncService.IsConnected ? "Других устройств в сети пока нет" : "Не подключено",
+                    Text = anyConnected ? "Других устройств в сети пока нет" : "Не подключено",
                     FontSize = 9.5,
                     Foreground = UiBrushes.Get(120, 120, 136)
                 });
@@ -3266,7 +3285,10 @@ namespace Niobe
             };
             outer.Children.Add(_syncLiveDevicesPanel);
 
-            OnSyncConnectionStateUpdated(_syncService.IsConnected, _syncService.StatusText, _syncService.ActiveServerUrl);
+            OnSyncConnectionStateUpdated(
+                GetCombinedConnectionSummary().Connected,
+                GetCombinedConnectionSummary().StatusText,
+                GetCombinedConnectionSummary().ActiveUrl);
             OnSyncDevicesUpdatedInSettings();
 
             card.Child = outer;
@@ -3277,23 +3299,43 @@ namespace Niobe
         {
             var card = CreateSettingsCardContainer();
             var outer = new StackPanel();
+            bool isDirectMode = !string.Equals(_settings.SyncMode, "Server", StringComparison.OrdinalIgnoreCase);
 
             outer.Children.Add(CreateFieldLabel("Имя этого ПК"));
             var nameBox = CreateDarkInputBox(_settings.SyncDeviceName);
             nameBox.Margin = new Thickness(0, 0, 0, 7);
             outer.Children.Add(nameBox);
 
-            outer.Children.Add(CreateFieldLabel("Адрес сервера (Tailscale / домен, например http://100.64.0.10:7890)"));
+            string serverLabel = isDirectMode
+                ? "Резервный Relay-сервер (необязательно — для работы вне дома по 4G)"
+                : "Адрес сервера (Tailscale / домен, например http://100.64.0.10:7890)";
+            outer.Children.Add(CreateFieldLabel(serverLabel));
             var urlBox = CreateDarkInputBox(_settings.SyncServerUrl);
             urlBox.Margin = new Thickness(0, 0, 0, 7);
             outer.Children.Add(urlBox);
 
-            outer.Children.Add(CreateFieldLabel("Локальный адрес Wi-Fi (необязательно, например http://192.168.1.50:7890)"));
-            var localUrlBox = CreateDarkInputBox(_settings.SyncLocalServerUrl);
-            localUrlBox.Margin = new Thickness(0, 0, 0, 7);
-            outer.Children.Add(localUrlBox);
+            TextBox localUrlBox;
+            if (isDirectMode)
+            {
+                string detectedIp = LocalDirectSyncHost.GetPreferredLanIpAddress() ?? "127.0.0.1";
+                outer.Children.Add(CreateFieldLabel($"Локальный адрес этого ПК (порт {_settings.SyncDirectPort}, кабель и Wi-Fi доступны автоматически)"));
+                localUrlBox = CreateDarkInputBox($"http://{detectedIp}:{_settings.SyncDirectPort}");
+                localUrlBox.IsReadOnly = true;
+                localUrlBox.Foreground = UiBrushes.Get(126, 224, 152);
+                localUrlBox.Margin = new Thickness(0, 0, 0, 7);
+                outer.Children.Add(localUrlBox);
+            }
+            else
+            {
+                outer.Children.Add(CreateFieldLabel("Локальный адрес Wi-Fi (необязательно, например http://192.168.1.50:7890)"));
+                localUrlBox = CreateDarkInputBox(_settings.SyncLocalServerUrl);
+                localUrlBox.Margin = new Thickness(0, 0, 0, 7);
+                outer.Children.Add(localUrlBox);
+            }
 
-            outer.Children.Add(CreateFieldLabel("Секретный ключ E2EE (из Niobe.SyncServer)"));
+            outer.Children.Add(CreateFieldLabel(isDirectMode
+                ? "Секретный ключ E2EE (генерируется автоматически для привязки телефона)"
+                : "Секретный ключ E2EE (из Niobe.SyncServer)"));
             var secretGrid = new Grid { Margin = new Thickness(0, 0, 0, 9) };
             secretGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             secretGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -3311,7 +3353,10 @@ namespace Niobe
             {
                 _settings.SyncDeviceName = string.IsNullOrWhiteSpace(nameBox.Text) ? Environment.MachineName : nameBox.Text.Trim();
                 _settings.SyncServerUrl = urlBox.Text.Trim().TrimEnd('/');
-                _settings.SyncLocalServerUrl = localUrlBox.Text.Trim().TrimEnd('/');
+                if (!isDirectMode)
+                {
+                    _settings.SyncLocalServerUrl = localUrlBox.Text.Trim().TrimEnd('/');
+                }
                 _settings.SyncSecret = secretBox.Text.Trim();
 
                 if (saveImmediately)
@@ -3398,7 +3443,16 @@ namespace Niobe
                 PersistSyncInputs(saveImmediately: false, refreshQr: false);
 
                 bool wasDisabled = !_settings.SyncEnabled;
-                if (wasDisabled &&
+                if (wasDisabled && isDirectMode)
+                {
+                    if (string.IsNullOrEmpty(_settings.SyncSecret))
+                    {
+                        _settings.SyncSecret = SyncCryptoHelper.GenerateSecret();
+                        secretBox.Text = _settings.SyncSecret;
+                    }
+                    _settings.SyncEnabled = true;
+                }
+                else if (wasDisabled &&
                     (!string.IsNullOrEmpty(_settings.SyncServerUrl) || !string.IsNullOrEmpty(_settings.SyncLocalServerUrl)) &&
                     !string.IsNullOrEmpty(_settings.SyncSecret))
                 {
@@ -3429,13 +3483,23 @@ namespace Niobe
         {
             host.Children.Clear();
             var card = CreateSettingsCardContainer();
+            bool isDirectMode = !string.Equals(_settings.SyncMode, "Server", StringComparison.OrdinalIgnoreCase);
 
-            if ((string.IsNullOrWhiteSpace(_settings.SyncServerUrl) && string.IsNullOrWhiteSpace(_settings.SyncLocalServerUrl)) ||
-                string.IsNullOrWhiteSpace(_settings.SyncSecret))
+            string effectiveSecret = _settings.SyncSecret;
+            string effectiveLocalUrl = isDirectMode
+                ? (_directSyncHost.IsRunning && !string.IsNullOrWhiteSpace(_directSyncHost.LocalUrl)
+                    ? _directSyncHost.LocalUrl
+                    : $"http://{LocalDirectSyncHost.GetPreferredLanIpAddress() ?? "127.0.0.1"}:{_settings.SyncDirectPort}")
+                : _settings.SyncLocalServerUrl;
+
+            if ((string.IsNullOrWhiteSpace(_settings.SyncServerUrl) && string.IsNullOrWhiteSpace(effectiveLocalUrl)) ||
+                string.IsNullOrWhiteSpace(effectiveSecret))
             {
                 card.Child = new TextBlock
                 {
-                    Text = "Укажите адрес сервера и секретный ключ выше, затем нажмите «Сохранить», чтобы получить QR-код привязки.",
+                    Text = isDirectMode
+                        ? "Нажмите «Сохранить и подключить» или «Новый ключ», чтобы сгенерировать QR-код привязки телефона."
+                        : "Укажите адрес сервера и секретный ключ выше, затем нажмите «Сохранить», чтобы получить QR-код привязки.",
                     FontSize = 10,
                     Foreground = UiBrushes.Get(136, 136, 152),
                     TextWrapping = TextWrapping.Wrap
@@ -3447,9 +3511,9 @@ namespace Niobe
             string qrJson = JsonSerializer.Serialize(new PairingQrPayload
             {
                 ServerUrl = _settings.SyncServerUrl,
-                LocalServerUrl = _settings.SyncLocalServerUrl,
-                SyncSecret = _settings.SyncSecret,
-                Version = NiobeVersionText?.Text ?? "v1.4.0"
+                LocalServerUrl = effectiveLocalUrl,
+                SyncSecret = effectiveSecret,
+                Version = NiobeVersionText?.Text ?? "v1.6.0"
             }, SyncJson.Options);
 
             BitmapSource? qrBitmap = null;

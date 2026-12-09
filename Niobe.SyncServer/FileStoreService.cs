@@ -13,6 +13,7 @@ namespace Niobe.SyncServer
     public sealed class StoredFileMeta
     {
         public string FileId { get; init; } = string.Empty;
+        public string RoomId { get; init; } = "default";
         public string FileName { get; init; } = string.Empty;
         public string MimeType { get; init; } = "application/octet-stream";
         public long SizeBytes { get; init; }
@@ -40,6 +41,7 @@ namespace Niobe.SyncServer
             string? rawFileName,
             string? mimeType,
             long maxBytes,
+            string roomId,
             CancellationToken ct)
         {
             string safeName = string.IsNullOrWhiteSpace(rawFileName)
@@ -87,6 +89,7 @@ namespace Niobe.SyncServer
             var meta = new StoredFileMeta
             {
                 FileId = fileId,
+                RoomId = string.IsNullOrWhiteSpace(roomId) ? "default" : roomId,
                 FileName = safeName,
                 MimeType = resolvedMime,
                 SizeBytes = totalRead,
@@ -108,13 +111,16 @@ namespace Niobe.SyncServer
             };
         }
 
-        public bool TryGetFile(string fileId, out StoredFileMeta? meta)
+        public bool TryGetFile(string fileId, string roomId, out StoredFileMeta? meta)
         {
             meta = null;
             if (string.IsNullOrWhiteSpace(fileId) || !SafeIdRegex.IsMatch(fileId))
                 return false;
 
             if (!_files.TryGetValue(fileId, out var found))
+                return false;
+
+            if (!string.Equals(found.RoomId, roomId, StringComparison.OrdinalIgnoreCase))
                 return false;
 
             if (found.ExpiresAtUtc <= DateTimeOffset.UtcNow || !File.Exists(found.DiskPath))

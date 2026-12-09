@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -15,13 +16,15 @@ using Niobe.SyncServer;
 var port = ReadIntEnv("NIOBE_SYNC_PORT", 7890, 1, 65535);
 var maxFileMb = ReadIntEnv("NIOBE_SYNC_MAX_FILE_MB", 250, 1, 4096);
 var fileTtlMin = ReadIntEnv("NIOBE_SYNC_FILE_TTL_MIN", 30, 1, 1440);
+var multiRoomMode = string.Equals(Environment.GetEnvironmentVariable("NIOBE_SYNC_RELAY_MODE")?.Trim(), "multi", StringComparison.OrdinalIgnoreCase);
 var dataDir = Path.GetFullPath(Environment.GetEnvironmentVariable("NIOBE_SYNC_DATA_DIR") ?? Path.Combine(AppContext.BaseDirectory, "data"));
 Directory.CreateDirectory(dataDir);
 
 var configPath = Path.Combine(dataDir, "server-config.json");
 var envSecret = Environment.GetEnvironmentVariable("NIOBE_SYNC_SECRET")?.Trim();
-string syncSecret = LoadOrCreateSecret(configPath, envSecret, out bool newlyGenerated);
-byte[] expectedKeyBytes = Encoding.UTF8.GetBytes(SyncCryptoHelper.ComputeAuthKey(syncSecret));
+string syncSecret = multiRoomMode ? string.Empty : LoadOrCreateSecret(configPath, envSecret, out _);
+byte[] expectedKeyBytes = multiRoomMode ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(SyncCryptoHelper.ComputeAuthKey(syncSecret));
+var roomKeyRegex = new Regex("^[0-9a-fA-F]{64}$", RegexOptions.Compiled);
 
 var builder = WebApplication.CreateBuilder(args);
 long maxFileBytes = maxFileMb * 1024L * 1024L;
@@ -43,31 +46,47 @@ app.UseWebSockets(new WebSocketOptions
     KeepAliveInterval = TimeSpan.FromSeconds(25)
 });
 
-string appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.4.0";
+string appVersion = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.6.0";
 
-bool IsAuthorized(HttpRequest req)
+bool TryAuthorize(HttpRequest req, out string roomId)
 {
+    roomId = string.Empty;
     string? supplied = req.Headers["X-Niobe-Key"].ToString();
     if (string.IsNullOrWhiteSpace(supplied))
         supplied = req.Query["key"].ToString();
     if (string.IsNullOrWhiteSpace(supplied))
         return false;
 
-    byte[] suppliedBytes = Encoding.UTF8.GetBytes(supplied.Trim());
-    return suppliedBytes.Length == expectedKeyBytes.Length &&
-           CryptographicOperations.FixedTimeEquals(suppliedBytes, expectedKeyBytes);
+    string trimmed = supplied.Trim();
+    if (multiRoomMode)
+    {
+        if (!roomKeyRegex.IsMatch(trimmed))
+            return false;
+        roomId = trimmed.ToLowerInvariant();
+        return true;
+    }
+
+    byte[] suppliedBytes = Encoding.UTF8.GetBytes(trimmed);
+    if (suppliedBytes.Length == expectedKeyBytes.Length &&
+        CryptographicOperations.FixedTimeEquals(suppliedBytes, expectedKeyBytes))
+    {
+        roomId = "default";
+        return true;
+    }
+    return false;
 }
 
 app.MapGet("/health", () => Results.Json(new
 {
     status = "ok",
+    mode = multiRoomMode ? "multi" : "single",
     version = appVersion,
     onlineDevices = hub.GetOnlineDevicesSnapshot().Count
 }, SyncJson.Options));
 
 app.MapGet("/ws", async (HttpContext ctx) =>
 {
-    if (!IsAuthorized(ctx.Request))
+    if (!TryAuthorize(ctx.Request, out string roomId))
     {
         ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
         return;
@@ -79,20 +98,20 @@ app.MapGet("/ws", async (HttpContext ctx) =>
     }
 
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
-    await hub.HandleConnectionAsync(ws, ctx.RequestAborted);
+    await hub.HandleConnectionAsync(ws, roomId, ctx.RequestAborted);
 });
 
 app.MapGet("/api/devices", (HttpRequest req) =>
 {
-    if (!IsAuthorized(req))
+    if (!TryAuthorize(req, out string roomId))
         return Results.Unauthorized();
 
-    return Results.Json(hub.GetOnlineDevicesSnapshot(), SyncJson.Options);
+    return Results.Json(hub.GetOnlineDevicesSnapshot(roomId), SyncJson.Options);
 });
 
 app.MapPost("/files/upload", async (HttpRequest req) =>
 {
-    if (!IsAuthorized(req))
+    if (!TryAuthorize(req, out string roomId))
         return Results.Unauthorized();
 
     string? encodedName = req.Headers["X-File-Name"].ToString();
@@ -101,7 +120,7 @@ app.MapPost("/files/upload", async (HttpRequest req) =>
 
     try
     {
-        var offer = await fileStore.SaveUploadAsync(req.Body, fileName, mimeType, maxFileBytes, req.HttpContext.RequestAborted);
+        var offer = await fileStore.SaveUploadAsync(req.Body, fileName, mimeType, maxFileBytes, roomId, req.HttpContext.RequestAborted);
         return Results.Json(offer, SyncJson.Options);
     }
     catch (InvalidOperationException ex)
@@ -112,10 +131,10 @@ app.MapPost("/files/upload", async (HttpRequest req) =>
 
 app.MapGet("/files/{fileId}", (HttpRequest req, string fileId) =>
 {
-    if (!IsAuthorized(req))
+    if (!TryAuthorize(req, out string roomId))
         return Results.Unauthorized();
 
-    if (!fileStore.TryGetFile(fileId, out var meta) || meta == null)
+    if (!fileStore.TryGetFile(fileId, roomId, out var meta) || meta == null)
         return Results.NotFound();
 
     return Results.File(meta.DiskPath, meta.MimeType, meta.FileName, enableRangeProcessing: true);
@@ -123,7 +142,7 @@ app.MapGet("/files/{fileId}", (HttpRequest req, string fileId) =>
 
 app.MapPost("/api/test-notification", async (HttpRequest req) =>
 {
-    if (!IsAuthorized(req))
+    if (!TryAuthorize(req, out string roomId))
         return Results.Unauthorized();
 
     TestNotificationRequest? body = null;
@@ -159,22 +178,21 @@ app.MapPost("/api/test-notification", async (HttpRequest req) =>
         FromDeviceId = "server-test",
         FromDeviceName = fromName,
         TimestampUtc = DateTimeOffset.UtcNow,
-        Encrypted = true,
-        Payload = SyncCryptoHelper.EncryptString(plainPayload, syncSecret)
+        Encrypted = !multiRoomMode,
+        Payload = multiRoomMode ? plainPayload : SyncCryptoHelper.EncryptString(plainPayload, syncSecret)
     };
 
-    await hub.BroadcastServerMessageAsync(envelope);
-    return Results.Json(new { ok = true, notificationId = notif.NotificationId, onlineDevices = hub.GetOnlineDevicesSnapshot().Count }, SyncJson.Options);
+    await hub.BroadcastServerMessageAsync(envelope, roomId);
+    return Results.Json(new { ok = true, notificationId = notif.NotificationId, onlineDevices = hub.GetOnlineDevicesSnapshot(roomId).Count }, SyncJson.Options);
 });
 
 Console.WriteLine("==========================================");
 Console.WriteLine($" Niobe.SyncServer v{appVersion}");
+Console.WriteLine($" Mode      : {(multiRoomMode ? "multi-room E2EE Relay" : "single-secret")}");
 Console.WriteLine($" Listening : http://0.0.0.0:{port}");
 Console.WriteLine($" Data dir  : {dataDir}");
 Console.WriteLine($" Max file  : {maxFileMb} MB (TTL: {fileTtlMin} min)");
-if (newlyGenerated)
-    Console.WriteLine($" SyncSecret (auto-generated): {syncSecret}");
-else
+if (!multiRoomMode)
     Console.WriteLine($" SyncSecret: {syncSecret}");
 Console.WriteLine("==========================================");
 

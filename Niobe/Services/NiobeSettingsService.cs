@@ -75,8 +75,10 @@ namespace Niobe.Services
         public bool LaunchAtStartup { get; set; } = false;
         public int MonitorIndex { get; set; } = 0; // 0 = Primary / Auto
 
-        // Niobe Sync (PC <-> Linux SyncServer <-> Android)
+        // Niobe Sync (PC <-> Direct LAN / Linux SyncServer <-> Android)
         public bool SyncEnabled { get; set; } = false;
+        public string SyncMode { get; set; } = ""; // "Direct" | "Server" (auto on upgrade)
+        public int SyncDirectPort { get; set; } = 7890;
         public string SyncDeviceId { get; set; } = "";
         public string SyncDeviceName { get; set; } = "";
         public string SyncServerUrl { get; set; } = "";
@@ -406,6 +408,17 @@ namespace Niobe.Services
             s.SyncLocalServerUrl = (s.SyncLocalServerUrl ?? "").Trim().TrimEnd('/');
             s.SyncSecret = (s.SyncSecret ?? "").Trim();
             s.SyncDownloadsFolder = (s.SyncDownloadsFolder ?? "").Trim();
+            s.SyncDirectPort = Math.Clamp(s.SyncDirectPort <= 0 ? 7890 : s.SyncDirectPort, 1024, 65535);
+            if (!string.Equals(s.SyncMode, "Direct", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(s.SyncMode, "Server", StringComparison.OrdinalIgnoreCase))
+            {
+                bool hasConfiguredServer = !string.IsNullOrEmpty(s.SyncServerUrl) || !string.IsNullOrEmpty(s.SyncLocalServerUrl);
+                s.SyncMode = hasConfiguredServer ? "Server" : "Direct";
+            }
+            else
+            {
+                s.SyncMode = string.Equals(s.SyncMode, "Server", StringComparison.OrdinalIgnoreCase) ? "Server" : "Direct";
+            }
             s.HappServers ??= new List<HappServerConfig>();
             var cleanedServers = new List<HappServerConfig>(s.HappServers.Count);
             foreach (var srv in s.HappServers)

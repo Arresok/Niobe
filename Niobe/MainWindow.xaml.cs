@@ -24,6 +24,8 @@ namespace Niobe
         private readonly ClipboardHistoryService _clipboardService = new();
         private readonly NiobeSettingsService _settingsService = new();
         private readonly ScreenRecorderService _screenRecorder = new();
+        private readonly LocalDirectSyncHost _directSyncHost = new();
+        private readonly NiobeSyncService _directSyncClient = new();
         private readonly NiobeSyncService _syncService = new();
         private readonly List<PinnedScreenshotWindow> _pinnedScreenshots = new();
 
@@ -489,6 +491,8 @@ namespace Niobe
             _audioService.Dispose();
             _mediaService.Dispose();
             _clipboardService.Dispose();
+            _directSyncClient.Dispose();
+            _directSyncHost.Dispose();
             _syncService.Dispose();
             HappVpnService.Instance.Dispose();
         }
