@@ -27,6 +27,7 @@ namespace Niobe
         private readonly LocalDirectSyncHost _directSyncHost = new();
         private readonly NiobeSyncService _directSyncClient = new();
         private readonly NiobeSyncService _syncService = new();
+        private readonly IphoneAncsService _iphoneAncsService = new();
         private readonly List<PinnedScreenshotWindow> _pinnedScreenshots = new();
 
         private readonly DispatcherTimer _clockTimer = new();
@@ -494,6 +495,7 @@ namespace Niobe
             _directSyncClient.Dispose();
             _directSyncHost.Dispose();
             _syncService.Dispose();
+            _iphoneAncsService.Dispose();
             HappVpnService.Instance.Dispose();
         }
     }

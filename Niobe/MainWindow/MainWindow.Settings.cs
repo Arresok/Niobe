@@ -747,6 +747,20 @@ namespace Niobe
                         "Папка входящих файлов",
                         NiobeSettingsService.GetEffectiveSyncDownloadsFolder(_settings),
                         path => { _settings.SyncDownloadsFolder = path; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("IPHONE · УВЕДОМЛЕНИЯ (BLUETOOTH ANCS)"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Уведомления с iPhone (Bluetooth)",
+                        "Приём уведомлений и OTP-кодов с iPhone без установки приложения на iOS",
+                        _settings.IphoneAncsEnabled,
+                        val =>
+                        {
+                            _settings.IphoneAncsEnabled = val;
+                            _settingsService.Save();
+                            ApplyIphoneAncsSettings();
+                            RenderSettingsCategory(7);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateIphoneAncsCard());
                     break;
             }
         }
@@ -3114,6 +3128,205 @@ namespace Niobe
         }
 
         #region Sync Settings UI
+
+        private Border? _iphoneAncsDot;
+        private TextBlock? _iphoneAncsStatusText;
+
+        private void OnIphoneAncsStatusUpdated(bool connected, string status, string? deviceName)
+        {
+            if (_iphoneAncsDot != null)
+            {
+                _iphoneAncsDot.Background = UiBrushes.Get(connected
+                    ? Color.FromRgb(48, 209, 88)
+                    : (_settings.IphoneAncsEnabled ? Color.FromRgb(255, 159, 10) : Color.FromRgb(110, 110, 128)));
+            }
+            if (_iphoneAncsStatusText != null)
+            {
+                _iphoneAncsStatusText.Text = status;
+                _iphoneAncsStatusText.Foreground = UiBrushes.Get(connected
+                    ? Color.FromRgb(126, 224, 152)
+                    : Color.FromRgb(218, 218, 230));
+            }
+        }
+
+        private UIElement CreateIphoneAncsCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var statusRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            _iphoneAncsDot = new Border
+            {
+                Width = 7,
+                Height = 7,
+                CornerRadius = new CornerRadius(3.5),
+                Margin = new Thickness(0, 0, 6, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            statusRow.Children.Add(_iphoneAncsDot);
+
+            _iphoneAncsStatusText = new TextBlock
+            {
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            statusRow.Children.Add(_iphoneAncsStatusText);
+            Grid.SetColumn(statusRow, 0);
+            topGrid.Children.Add(statusRow);
+
+            var btnRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+
+            var devicesHost = new StackPanel { Margin = new Thickness(0, 8, 0, 0), Visibility = Visibility.Collapsed };
+
+            var scanBtn = CreateActionChipButton(
+                "Найти iPhone",
+                Color.FromRgb(48, 209, 88),
+                Color.FromRgb(20, 34, 28),
+                Color.FromRgb(42, 74, 58));
+            scanBtn.Margin = new Thickness(0, 0, 6, 0);
+            scanBtn.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                devicesHost.Children.Clear();
+                devicesHost.Visibility = Visibility.Visible;
+                devicesHost.Children.Add(new TextBlock
+                {
+                    Text = "Поиск сопряжённых Bluetooth LE устройств...",
+                    FontSize = 10,
+                    Foreground = UiBrushes.Get(170, 170, 190)
+                });
+
+                var list = await _iphoneAncsService.ScanPairedDevicesAsync();
+                devicesHost.Children.Clear();
+                if (list.Count == 0)
+                {
+                    devicesHost.Children.Add(new TextBlock
+                    {
+                        Text = "Сопряжённых BLE-устройств нет. Сначала подключите iPhone в Bluetooth Windows.",
+                        FontSize = 10,
+                        Foreground = UiBrushes.Get(255, 179, 64),
+                        TextWrapping = TextWrapping.Wrap
+                    });
+                    return;
+                }
+
+                foreach (var dev in list)
+                {
+                    var captured = dev;
+                    bool isSelected = string.Equals(_settings.IphoneAncsDeviceId, dev.DeviceId, StringComparison.OrdinalIgnoreCase);
+                    var row = new Border
+                    {
+                        Background = UiBrushes.Get(22, 24, 34),
+                        BorderBrush = UiBrushes.Get(isSelected ? Color.FromRgb(48, 209, 88) : Color.FromRgb(46, 50, 68)),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(9, 6, 9, 6),
+                        Margin = new Thickness(0, 0, 0, 4),
+                        Cursor = Cursors.Hand,
+                        Child = new Grid
+                        {
+                            Children =
+                            {
+                                new StackPanel
+                                {
+                                    Orientation = Orientation.Horizontal,
+                                    VerticalAlignment = VerticalAlignment.Center,
+                                    Children =
+                                    {
+                                        new TextBlock
+                                        {
+                                            Text = dev.Name,
+                                            Foreground = Brushes.White,
+                                            FontSize = 11,
+                                            FontWeight = FontWeights.SemiBold
+                                        },
+                                        new TextBlock
+                                        {
+                                            Text = dev.SupportsAncs ? " · ANCS доступен" : " · ANCS не найден",
+                                            Foreground = UiBrushes.Get(dev.SupportsAncs ? Color.FromRgb(126, 224, 152) : Color.FromRgb(150, 150, 168)),
+                                            FontSize = 10,
+                                            Margin = new Thickness(4, 0, 0, 0),
+                                            VerticalAlignment = VerticalAlignment.Center
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    row.MouseLeftButtonDown += (rs, re) =>
+                    {
+                        re.Handled = true;
+                        _settings.IphoneAncsDeviceId = captured.DeviceId;
+                        _settings.IphoneAncsEnabled = true;
+                        _settingsService.Save();
+                        ApplyIphoneAncsSettings();
+                        RenderSettingsCategory(7);
+                    };
+                    devicesHost.Children.Add(row);
+                }
+            };
+            btnRow.Children.Add(scanBtn);
+
+            var reconnBtn = CreateActionChipButton(
+                "Переподключить",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(28, 30, 44),
+                Color.FromRgb(48, 52, 76));
+            reconnBtn.Margin = new Thickness(0, 0, 6, 0);
+            reconnBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                if (!_settings.IphoneAncsEnabled)
+                {
+                    _settings.IphoneAncsEnabled = true;
+                    _settingsService.Save();
+                }
+                _iphoneAncsService.Reconnect(_settings.IphoneAncsDeviceId);
+            };
+            btnRow.Children.Add(reconnBtn);
+
+            var btSettingsBtn = CreateActionChipButton(
+                "Bluetooth Windows",
+                Color.FromRgb(200, 200, 214),
+                Color.FromRgb(26, 26, 34),
+                Color.FromRgb(42, 42, 54));
+            btSettingsBtn.Margin = new Thickness(0);
+            btSettingsBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                try
+                {
+                    Process.Start(new ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true });
+                }
+                catch { }
+            };
+            btnRow.Children.Add(btSettingsBtn);
+
+            Grid.SetColumn(btnRow, 1);
+            topGrid.Children.Add(btnRow);
+            outer.Children.Add(topGrid);
+
+            outer.Children.Add(new TextBlock
+            {
+                Text = "1. Подключите iPhone к ПК в параметрах Bluetooth Windows.  2. На iPhone в Настройки → Bluetooth → (i) рядом с этим ПК включите «Уведомления системы».  3. Нажмите «Переподключить».",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(136, 136, 154),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 7, 0, 0)
+            });
+
+            outer.Children.Add(devicesHost);
+            OnIphoneAncsStatusUpdated(_iphoneAncsService.IsConnected, _iphoneAncsService.StatusText, _iphoneAncsService.ConnectedDeviceName);
+
+            card.Child = outer;
+            return card;
+        }
 
         private void OnSyncConnectionStateUpdated(bool connected, string status, string? activeUrl)
         {

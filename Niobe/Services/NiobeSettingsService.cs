@@ -90,6 +90,10 @@ namespace Niobe.Services
         public bool SyncAutoCopyOtp { get; set; } = false;
         public bool SyncFiles { get; set; } = true;
         public string SyncDownloadsFolder { get; set; } = "";
+
+        // iPhone ANCS Bluetooth LE notifications
+        public bool IphoneAncsEnabled { get; set; } = false;
+        public string IphoneAncsDeviceId { get; set; } = "";
     }
 
     public readonly record struct ThemePalette(

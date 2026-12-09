@@ -43,11 +43,28 @@ namespace Niobe
             {
                 _clipboardService.LocalEntryCaptured += OnLocalClipboardCapturedForSync;
                 _directSyncHost.PairingRequested += OnDirectPairingRequested;
+                _iphoneAncsService.StatusChanged += (connected, status, devName) =>
+                {
+                    Dispatcher.BeginInvoke(() => OnIphoneAncsStatusUpdated(connected, status, devName));
+                };
+                _iphoneAncsService.NotificationReceived += (payload, fromId, fromName) =>
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (!TryMarkSyncPayloadSeen("ancs:" + payload.NotificationId)) return;
+                        OnSyncNotificationReceived(payload, fromId, fromName, allowWithoutSyncEnabled: true);
+                    });
+                };
+                _iphoneAncsService.NotificationRemoved += notifId =>
+                {
+                    Dispatcher.BeginInvoke(() => _toastHostWindow?.DismissById(notifId));
+                };
                 BindSyncClientEvents(_syncService);
                 BindSyncClientEvents(_directSyncClient);
             }
 
             ApplySyncSettingsAndReconnect();
+            ApplyIphoneAncsSettings();
             RenderShelfItems();
             RenderShelfDeviceTargets();
         }
@@ -145,6 +162,18 @@ namespace Niobe
 
                 _seenSyncPayloads[key] = now.AddSeconds(12);
                 return true;
+            }
+        }
+
+        private void ApplyIphoneAncsSettings()
+        {
+            if (_settings.IphoneAncsEnabled)
+            {
+                _iphoneAncsService.Start(_settings.IphoneAncsDeviceId);
+            }
+            else
+            {
+                _ = _iphoneAncsService.StopAsync();
             }
         }
 
@@ -320,6 +349,14 @@ namespace Niobe
                 {
                     _ = Task.Run(async () =>
                     {
+                        if (string.Equals(targetId, "iphone-ancs", StringComparison.OrdinalIgnoreCase) &&
+                            notifId.StartsWith("ancs-", StringComparison.OrdinalIgnoreCase) &&
+                            uint.TryParse(notifId[5..], out uint uid))
+                        {
+                            await _iphoneAncsService.DismissNotificationOnIphoneAsync(uid).ConfigureAwait(false);
+                            return;
+                        }
+
                         var cli = ResolveClientForDevice(targetId);
                         await cli.SendNotificationDismissAsync(targetId, notifId).ConfigureAwait(false);
                     });
@@ -384,9 +421,13 @@ namespace Niobe
             });
         }
 
-        private void OnSyncNotificationReceived(NotificationSyncPayload payload, string fromDeviceId, string fromDeviceName)
+        private void OnSyncNotificationReceived(
+            NotificationSyncPayload payload,
+            string fromDeviceId,
+            string fromDeviceName,
+            bool allowWithoutSyncEnabled = false)
         {
-            if (!_settings.SyncEnabled || !_settings.SyncNotifications)
+            if ((!_settings.SyncEnabled && !allowWithoutSyncEnabled) || !_settings.SyncNotifications)
                 return;
 
             string? otp = !string.IsNullOrWhiteSpace(payload.OtpCode)
