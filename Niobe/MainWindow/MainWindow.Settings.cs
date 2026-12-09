@@ -39,13 +39,17 @@ namespace Niobe
 
             if (PillBorder != null)
             {
-                PillBorder.Background = UiBrushes.Get(theme.PillBg);
-                if (!(_isFullscreenMode && _settings.FullscreenMode == "Mini" && !_isExpanded))
+                bool preserveIphoneBar = _isWindowBarMode && !_isExpanded;
+                if (!preserveIphoneBar)
                 {
-                    PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
-                    PillBorder.CornerRadius = _isExpanded
-                        ? new CornerRadius(_settings.CornerRadius)
-                        : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+                    PillBorder.Background = UiBrushes.Get(theme.PillBg);
+                    if (!(_isFullscreenMode && _settings.FullscreenMode == "Mini" && !_isExpanded))
+                    {
+                        PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+                        PillBorder.CornerRadius = _isExpanded
+                            ? new CornerRadius(_settings.CornerRadius)
+                            : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+                    }
                 }
             }
 
@@ -92,7 +96,8 @@ namespace Niobe
             }
 
             bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
-            if (!isFsMini)
+            bool isWinBar = _isWindowBarMode && !_isExpanded;
+            if (!isFsMini && !isWinBar)
             {
                 if (RootLayoutGrid != null) RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
                 if (ClockText != null) ClockText.Visibility = _settings.ShowCompactClock ? Visibility.Visible : Visibility.Collapsed;
@@ -114,26 +119,12 @@ namespace Niobe
             ApplyMainLayoutToUI();
             UpdateCompactIndicator(force: true);
 
-            if (!_isHiddenForCapture && _isFullscreenMode && !_isExpanded)
+            _isFullscreenMode = CheckIsForegroundFullscreen();
+            _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
+
+            if (!_isHiddenForCapture && !_isExpanded)
             {
-                if (_settings.FullscreenMode == "Hide")
-                {
-                    Visibility = Visibility.Collapsed;
-                }
-                else if (_settings.FullscreenMode == "Normal")
-                {
-                    if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
-                    ApplyNormalCompactLayout(false);
-                }
-                else
-                {
-                    if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
-                    ApplyFullscreenCompactLayout(false);
-                }
-            }
-            else if (!_isExpanded)
-            {
-                UpdatePillWidth(false);
+                RefreshCompactVisualMode(animate: false);
             }
 
             PositionWindowOnSelectedMonitor();
@@ -402,6 +393,13 @@ namespace Niobe
                         },
                         _settings.HideTimerSeconds,
                         val => { _settings.HideTimerSeconds = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РЕЖИМ ОТОБРАЖЕНИЯ И ОКНА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Пилюля только на рабочем столе",
+                        "При открытых окнах сворачивать в чёрную полоску как на iPhone (Ctrl+Shift+I открывает полную панель)",
+                        _settings.DesktopOnlyPillMode,
+                        val => { _settings.DesktopOnlyPillMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЛНОЭКРАННЫЕ ПРИЛОЖЕНИЯ"));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(

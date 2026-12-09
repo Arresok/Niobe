@@ -65,6 +65,7 @@ namespace Niobe
         private bool _isRecording = false;
         private bool _isDraggingProgressBar = false;
         private bool _isFullscreenMode = false;
+        private bool _isWindowBarMode = false;
         private bool _isInternalVolumeUpdate = true;
         private bool _suppressNextVKeyUp = false;
         private bool _isImagePreviewOpen = false;
@@ -97,11 +98,14 @@ namespace Niobe
 
         private const int HOTKEY_ID = 9001;
         private const int HOTKEY_SCREENSHOT_ID = 9002;
+        private const int HOTKEY_SHIFT_ID = 9003;
         private const double COMPACT_WIDTH = 360;
         private const double COMPACT_HEIGHT = 46;
         private const double EXPANDED_WIDTH = 710;
         private const double EXPANDED_HEIGHT = 398;
         private const double FULLSCREEN_HEIGHT = 28;
+        private const double IPHONE_BAR_WIDTH = 136;
+        private const double IPHONE_BAR_HEIGHT = 10;
 
         private AudioSourceInfo _currentSource = AudioSourceInfo.FromAppIdOrProcess("");
         private string? _pinnedProcessName = null;
@@ -209,7 +213,7 @@ namespace Niobe
                 }
             };
 
-            _fullscreenWatchdogTimer.Interval = TimeSpan.FromMilliseconds(400);
+            _fullscreenWatchdogTimer.Interval = TimeSpan.FromMilliseconds(250);
             _fullscreenWatchdogTimer.Tick += FullscreenWatchdogTimer_Tick;
             _fullscreenWatchdogTimer.Start();
 
@@ -224,6 +228,7 @@ namespace Niobe
 
             Win32.RegisterHotKey(_hWnd, HOTKEY_ID, Win32.MOD_CONTROL | Win32.MOD_ALT, Win32.VK_I);
             Win32.RegisterHotKey(_hWnd, HOTKEY_SCREENSHOT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT, Win32.VK_S);
+            Win32.RegisterHotKey(_hWnd, HOTKEY_SHIFT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT | Win32.MOD_NOREPEAT, Win32.VK_I);
 
             HwndSource.FromHwnd(_hWnd)?.AddHook(WndProc);
 
@@ -245,6 +250,8 @@ namespace Niobe
         private void MainWindow_Loaded(object sender, RoutedEventArgs e)
         {
             PositionWindowOnSelectedMonitor();
+            _isFullscreenMode = CheckIsForegroundFullscreen();
+            _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
             ApplySettingsToUI();
             UpdateCompactIndicator(force: true);
 
@@ -381,9 +388,18 @@ namespace Niobe
             if (msg == Win32.WM_HOTKEY)
             {
                 int id = wParam.ToInt32();
-                if (id == HOTKEY_ID)
+                if (id == HOTKEY_ID || id == HOTKEY_SHIFT_ID)
                 {
-                    ToggleExpand();
+                    if (!_isExpanded)
+                    {
+                        _hideTimer?.Stop();
+                        if (!_isHiddenForCapture) Visibility = Visibility.Visible;
+                        ExpandNiobe();
+                    }
+                    else
+                    {
+                        CollapseNiobe();
+                    }
                     handled = true;
                 }
                 else if (id == HOTKEY_SCREENSHOT_ID)
@@ -485,6 +501,7 @@ namespace Niobe
                 Win32.RemoveClipboardFormatListener(_hWnd);
                 Win32.UnregisterHotKey(_hWnd, HOTKEY_ID);
                 Win32.UnregisterHotKey(_hWnd, HOTKEY_SCREENSHOT_ID);
+                Win32.UnregisterHotKey(_hWnd, HOTKEY_SHIFT_ID);
             }
 
             try { _audioService.MasterVolumeChanged -= AudioService_MasterVolumeChanged; } catch { }

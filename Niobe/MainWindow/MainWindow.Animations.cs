@@ -21,7 +21,7 @@ namespace Niobe
             if (_waveBars.Length != 14 || Visibility != Visibility.Visible) return;
 
             bool isPlaying = _mediaService.IsPlaying;
-            bool needWave = !_isExpanded && !_isFullscreenMode && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
+            bool needWave = !_isExpanded && !_isFullscreenMode && !_isWindowBarMode && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
             bool needShimmer = _isExpanded && MainTabView.Visibility == Visibility.Visible;
             bool needRecPulse = _isRecording && RecordingDot != null;
             bool needAccentLerp = Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
@@ -397,7 +397,7 @@ namespace Niobe
 
         public void UpdatePillWidth(bool animate = true)
         {
-            if (_isExpanded) return;
+            if (_isExpanded || _isWindowBarMode) return;
             if (_isFullscreenMode && _settings.FullscreenMode == "Mini")
             {
                 PillBorder.Width = CalculateFullscreenWidth();
@@ -425,7 +425,7 @@ namespace Niobe
 
         public void TriggerTrackToast()
         {
-            if (_isFullscreenMode || !_settings.ShowTrackToasts) return;
+            if (_isFullscreenMode || _isWindowBarMode || !_settings.ShowTrackToasts) return;
             _isToastActive = true;
             _trackToastTimer.Stop();
             UpdatePillWidth(true);
@@ -444,6 +444,11 @@ namespace Niobe
             _collapseDebounceTimer.Stop();
             _trackToastTimer.Stop();
             EnsureTopmost();
+            if (!_isExpanded && _isWindowBarMode)
+            {
+                PillBorder.BorderBrush = UiBrushes.Get(68, 72, 92);
+                return;
+            }
             if (!_isExpanded && _settings.ExpandTrigger != "Click")
             {
                 ExpandNiobe();
@@ -452,7 +457,7 @@ namespace Niobe
 
         private void Pill_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
-            if (!_isExpanded && _settings.ExpandTrigger == "Click")
+            if (!_isExpanded && (_isWindowBarMode || _settings.ExpandTrigger == "Click"))
             {
                 ExpandNiobe();
                 e.Handled = true;
@@ -461,6 +466,10 @@ namespace Niobe
 
         private void Pill_MouseLeave(object sender, MouseEventArgs e)
         {
+            if (!_isExpanded && _isWindowBarMode)
+            {
+                PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
+            }
             if (!_isPinned && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile)
             {
                 _collapseDebounceTimer.Start();
@@ -483,9 +492,20 @@ namespace Niobe
 
             var duration = TimeSpan.FromMilliseconds(300);
 
-            bool isFsMini = _isFullscreenMode && _settings.FullscreenMode == "Mini";
-            double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : (isFsMini ? CalculateFullscreenWidth() : COMPACT_WIDTH);
-            double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : (isFsMini ? FULLSCREEN_HEIGHT : COMPACT_HEIGHT);
+            bool isWinBar = _isWindowBarMode;
+            bool isFsMini = !isWinBar && _isFullscreenMode && _settings.FullscreenMode == "Mini";
+            double fallbackW = isWinBar ? IPHONE_BAR_WIDTH : (isFsMini ? CalculateFullscreenWidth() : COMPACT_WIDTH);
+            double fallbackH = isWinBar ? IPHONE_BAR_HEIGHT : (isFsMini ? FULLSCREEN_HEIGHT : COMPACT_HEIGHT);
+            double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : fallbackW;
+            double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : fallbackH;
+
+            RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            PillBorder.Background = UiBrushes.Get(theme.PillBg);
+            PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+            PillBorder.ToolTip = null;
+            PillBorder.Cursor = Cursors.Arrow;
+
             var widthAnim = new DoubleAnimation(startWidth, _settings.ExpandedWidth, duration) { EasingFunction = FluidEaseOut };
             var heightAnim = new DoubleAnimation(startHeight, _settings.ExpandedHeight, duration) { EasingFunction = FluidEaseOut };
 
@@ -497,14 +517,30 @@ namespace Niobe
                 ? new CornerRadius(0, 0, Math.Max(14, rExp - 2), Math.Max(14, rExp - 2))
                 : new CornerRadius(rExp);
 
-            var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
-            fadeOut.Completed += (s, e) =>
+            CompactView.BeginAnimation(OpacityProperty, null);
+            ExpandedView.BeginAnimation(OpacityProperty, null);
+
+            if (CompactView.Visibility == Visibility.Visible)
             {
+                var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
+                fadeOut.Completed += (s, e) =>
+                {
+                    if (!_isExpanded) return;
+                    CompactView.Visibility = Visibility.Collapsed;
+                    ExpandedView.Opacity = 0;
+                    ExpandedView.Visibility = Visibility.Visible;
+                    ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                };
+                CompactView.BeginAnimation(OpacityProperty, fadeOut);
+            }
+            else
+            {
+                CompactView.Opacity = 0;
                 CompactView.Visibility = Visibility.Collapsed;
+                ExpandedView.Opacity = 0;
                 ExpandedView.Visibility = Visibility.Visible;
                 ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
-            };
-            CompactView.BeginAnimation(OpacityProperty, fadeOut);
+            }
         }
 
         public void CollapseNiobe()
@@ -530,26 +566,94 @@ namespace Niobe
                 Win32.SetActivatable(_hWnd, false);
             }
 
+            _isFullscreenMode = CheckIsForegroundFullscreen();
+            _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
+
+            ExpandedView.BeginAnimation(OpacityProperty, null);
             var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(90));
             fadeOut.Completed += (s, e) =>
             {
+                if (_isExpanded) return;
                 ExpandedView.Visibility = Visibility.Collapsed;
-                CompactView.Visibility = Visibility.Visible;
-                CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+                if (!_isWindowBarMode && !(_isFullscreenMode && _settings.FullscreenMode == "Hide"))
+                {
+                    CompactView.Visibility = Visibility.Visible;
+                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+                }
+                else
+                {
+                    CompactView.BeginAnimation(OpacityProperty, null);
+                    CompactView.Opacity = 0;
+                    CompactView.Visibility = Visibility.Collapsed;
+                }
             };
             ExpandedView.BeginAnimation(OpacityProperty, fadeOut);
+
+            RefreshCompactVisualMode(animate: true);
+        }
+
+        private void RefreshCompactVisualMode(bool animate)
+        {
+            if (_isExpanded || _isHiddenForCapture) return;
 
             if (_isFullscreenMode && _settings.FullscreenMode == "Hide")
             {
                 Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (_hideTimer == null || !_hideTimer.IsEnabled)
+            {
+                Visibility = Visibility.Visible;
+            }
+
+            if (_isWindowBarMode)
+            {
+                ApplyIphoneBarLayout(animate);
             }
             else if (_isFullscreenMode && _settings.FullscreenMode == "Mini")
             {
-                ApplyFullscreenCompactLayout(true);
+                ApplyFullscreenCompactLayout(animate);
             }
             else
             {
-                ApplyNormalCompactLayout(true);
+                ApplyNormalCompactLayout(animate);
+            }
+        }
+
+        private void ApplyIphoneBarLayout(bool animate = true)
+        {
+            var duration = TimeSpan.FromMilliseconds(animate ? 240 : 0);
+
+            if (CompactView != null)
+            {
+                CompactView.BeginAnimation(OpacityProperty, null);
+                CompactView.Opacity = 0;
+                CompactView.Visibility = Visibility.Collapsed;
+            }
+
+            RootLayoutGrid.Margin = new Thickness(0, 4, 0, 0);
+            PillBorder.Background = UiBrushes.Get(0, 0, 0);
+            PillBorder.CornerRadius = new CornerRadius(IPHONE_BAR_HEIGHT / 2.0);
+            PillBorder.BorderThickness = new Thickness(1.0);
+            PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
+            PillBorder.Cursor = Cursors.Hand;
+            PillBorder.ToolTip = "Niobe · Нажмите или Ctrl+Shift+I";
+
+            if (animate)
+            {
+                double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : IPHONE_BAR_WIDTH;
+                double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : IPHONE_BAR_HEIGHT;
+
+                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, IPHONE_BAR_WIDTH, duration) { EasingFunction = FluidEaseOut });
+                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, IPHONE_BAR_HEIGHT, duration) { EasingFunction = FluidEaseOut });
+            }
+            else
+            {
+                PillBorder.BeginAnimation(WidthProperty, null);
+                PillBorder.BeginAnimation(HeightProperty, null);
+                PillBorder.Width = IPHONE_BAR_WIDTH;
+                PillBorder.Height = IPHONE_BAR_HEIGHT;
             }
         }
 
@@ -558,6 +662,17 @@ namespace Niobe
             var duration = TimeSpan.FromMilliseconds(animate ? 280 : 0);
 
             RootLayoutGrid.Margin = new Thickness(0, 0, 0, 0);
+
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            PillBorder.Background = UiBrushes.Get(theme.PillBg);
+            PillBorder.Cursor = Cursors.Arrow;
+            PillBorder.ToolTip = null;
+
+            if (CompactView != null)
+            {
+                CompactView.Visibility = Visibility.Visible;
+                CompactView.Opacity = 1;
+            }
 
             if (WaveVisualizerBorder != null) WaveVisualizerBorder.Visibility = Visibility.Collapsed;
             if (TrackCoverBorder != null) TrackCoverBorder.Visibility = Visibility.Collapsed;
@@ -601,6 +716,8 @@ namespace Niobe
             }
             else
             {
+                PillBorder.BeginAnimation(WidthProperty, null);
+                PillBorder.BeginAnimation(HeightProperty, null);
                 PillBorder.Width = CalculateFullscreenWidth();
                 PillBorder.Height = FULLSCREEN_HEIGHT;
             }
@@ -613,9 +730,27 @@ namespace Niobe
             RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
 
             var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            PillBorder.Background = UiBrushes.Get(theme.PillBg);
             PillBorder.CornerRadius = new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
             PillBorder.BorderThickness = new Thickness(1.2);
             PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+            PillBorder.Cursor = Cursors.Arrow;
+            PillBorder.ToolTip = null;
+
+            if (CompactView != null)
+            {
+                bool wasCollapsed = CompactView.Visibility != Visibility.Visible;
+                CompactView.Visibility = Visibility.Visible;
+                if (wasCollapsed && animate)
+                {
+                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                }
+                else
+                {
+                    CompactView.BeginAnimation(OpacityProperty, null);
+                    CompactView.Opacity = 1;
+                }
+            }
 
             if (CompactLeftStack != null)
             {
@@ -651,11 +786,15 @@ namespace Niobe
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetCompact;
                 double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : COMPACT_HEIGHT;
 
-                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, targetCompact, duration) { EasingFunction = FluidEaseOut });
+                var widthAnim = new DoubleAnimation(startWidth, targetCompact, duration) { EasingFunction = FluidEaseOut };
+                widthAnim.Completed += (s, e) => UpdateMarqueeAnimation();
+                PillBorder.BeginAnimation(WidthProperty, widthAnim);
                 PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, COMPACT_HEIGHT, duration) { EasingFunction = FluidEaseOut });
             }
             else
             {
+                PillBorder.BeginAnimation(WidthProperty, null);
+                PillBorder.BeginAnimation(HeightProperty, null);
                 PillBorder.Height = COMPACT_HEIGHT;
                 UpdatePillWidth(false);
             }
@@ -666,39 +805,102 @@ namespace Niobe
             if (_isSnippingActive || _isHiddenForCapture) return;
 
             bool isFs = CheckIsForegroundFullscreen();
-            if (isFs != _isFullscreenMode)
+            bool wantBar = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
+
+            if (isFs != _isFullscreenMode || wantBar != _isWindowBarMode)
             {
                 _isFullscreenMode = isFs;
+                _isWindowBarMode = wantBar;
                 if (!_isExpanded)
                 {
-                    if (_isFullscreenMode)
-                    {
-                        if (_settings.FullscreenMode == "Hide")
-                        {
-                            Visibility = Visibility.Collapsed;
-                        }
-                        else if (_settings.FullscreenMode == "Normal")
-                        {
-                            if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
-                            ApplyNormalCompactLayout(true);
-                        }
-                        else
-                        {
-                            if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
-                            ApplyFullscreenCompactLayout(true);
-                        }
-                    }
-                    else
-                    {
-                        if (_hideTimer == null || !_hideTimer.IsEnabled) Visibility = Visibility.Visible;
-                        ApplyNormalCompactLayout(true);
-                    }
+                    RefreshCompactVisualMode(animate: true);
                 }
             }
-            else if (!_isExpanded && Visibility == Visibility.Visible &&
+            else if (!_isExpanded && !_isWindowBarMode && Visibility == Visibility.Visible &&
                      !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase))
             {
                 UpdateCompactIndicator();
+            }
+        }
+
+        private bool CheckHasOpenWindowsOnMonitor()
+        {
+            try
+            {
+                if (_hWnd == IntPtr.Zero) return false;
+                IntPtr hNiobeMon = Win32.MonitorFromWindow(_hWnd, Win32.MONITOR_DEFAULTTONEAREST);
+                IntPtr shellWnd = Win32.GetShellWindow();
+                uint myPid = (uint)Environment.ProcessId;
+                bool foundOpenWindow = false;
+                var clsBuf = new StringBuilder(256);
+
+                Win32.EnumWindows((hwnd, lParam) =>
+                {
+                    if (hwnd == _hWnd || !Win32.IsWindowVisible(hwnd) || Win32.IsIconic(hwnd))
+                        return true;
+
+                    clsBuf.Clear();
+                    Win32.GetClassName(hwnd, clsBuf, 256);
+                    string cls = clsBuf.ToString();
+
+                    // In top-to-bottom Z-order, hitting the Desktop layer before any app window means clean desktop (or Win+D).
+                    if (hwnd == shellWnd ||
+                        cls == "Progman" ||
+                        (cls == "WorkerW" && Win32.FindWindowEx(hwnd, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero))
+                    {
+                        return false;
+                    }
+
+                    if (cls == "WorkerW" ||
+                        cls == "Shell_TrayWnd" ||
+                        cls == "Shell_SecondaryTrayWnd" ||
+                        cls == "Windows.UI.Core.CoreWindow" ||
+                        cls == "ForegroundStaging" ||
+                        cls == "ApplicationManager_DesktopShellWindow" ||
+                        cls == "TaskListThumbnailWnd" ||
+                        cls == "DummyDWMListenerWindow" ||
+                        cls == "EdgeUiInputTopWndClass" ||
+                        cls == "NativeHWNDHost" ||
+                        cls == "Shell_InputSwitchTopLevelWindow" ||
+                        cls == "NotifyIconOverflowWindow" ||
+                        cls == "TopLevelWindowForOverflowXamlIsland" ||
+                        cls == "XamlExplorerHostIslandWindow")
+                    {
+                        return true;
+                    }
+
+                    Win32.GetWindowThreadProcessId(hwnd, out uint pid);
+                    if (pid == myPid)
+                        return true;
+
+                    if (Win32.IsWindowCloaked(hwnd))
+                        return true;
+
+                    int exStyle = Win32.GetWindowLong(hwnd, Win32.GWL_EXSTYLE);
+                    if ((exStyle & Win32.WS_EX_TOOLWINDOW) != 0 && (exStyle & Win32.WS_EX_APPWINDOW) == 0)
+                        return true;
+
+                    if (!Win32.GetWindowRect(hwnd, out Win32.RECT rect))
+                        return true;
+
+                    if (rect.Width < 120 || rect.Height < 80)
+                        return true;
+
+                    IntPtr hMon = Win32.MonitorFromWindow(hwnd, Win32.MONITOR_DEFAULTTONEAREST);
+                    if (hMon == hNiobeMon)
+                    {
+                        foundOpenWindow = true;
+                        return false;
+                    }
+
+                    return true;
+                }, IntPtr.Zero);
+
+                return foundOpenWindow;
+            }
+            catch
+            {
+                return false;
             }
         }
 

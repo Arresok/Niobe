@@ -38,6 +38,7 @@ namespace Niobe.Services
         public int CollapseDelayMs { get; set; } = 320;
         public int HideTimerSeconds { get; set; } = 10;
         public string FullscreenMode { get; set; } = "Mini";
+        public bool DesktopOnlyPillMode { get; set; } = true;
 
         // Modules, Clipboard & System
         public bool ShowHappVpn { get; set; } = true;
