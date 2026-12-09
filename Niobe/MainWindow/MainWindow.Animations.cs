@@ -447,7 +447,6 @@ namespace Niobe
             if (!_isExpanded && _isWindowBarMode)
             {
                 PillBorder.BorderBrush = UiBrushes.Get(68, 72, 92);
-                return;
             }
             if (!_isExpanded && _settings.ExpandTrigger != "Click")
             {
@@ -638,7 +637,7 @@ namespace Niobe
             PillBorder.BorderThickness = new Thickness(1.0);
             PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
             PillBorder.Cursor = Cursors.Hand;
-            PillBorder.ToolTip = "Niobe · Нажмите или Ctrl+Shift+I";
+            PillBorder.ToolTip = "Niobe · Наведите или Ctrl+Shift+I";
 
             if (animate)
             {
