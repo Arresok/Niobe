@@ -76,6 +76,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,10 +91,13 @@ import com.niobe.companion.protocol.SyncJson
 import com.niobe.companion.service.NiobeForegroundService
 import com.niobe.companion.sync.DiscoveredPc
 import com.niobe.companion.sync.LanDiscovery
+import com.niobe.companion.sync.LanPairingClient
 import com.niobe.companion.sync.NiobeSyncClient
+import com.niobe.companion.sync.PairingResult
 import com.niobe.companion.update.AppUpdater
 import com.niobe.companion.update.UpdateInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -147,7 +151,17 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
     var updateProgress by remember { mutableFloatStateOf(0f) }
     var discoveredPcs by remember { mutableStateOf<List<DiscoveredPc>>(emptyList()) }
     var isScanningLan by remember { mutableStateOf(false) }
+    var pairingPc by remember { mutableStateOf<DiscoveredPc?>(null) }
+    var pairingCode by remember { mutableStateOf<String?>(null) }
+    var pairingStatusText by remember { mutableStateOf<String?>(null) }
+    var pairingJob by remember { mutableStateOf<Job?>(null) }
     var permTick by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pairingJob?.cancel()
+        }
+    }
 
     LaunchedEffect(Unit) {
         val outcome = AppUpdater.checkForUpdate()
@@ -677,8 +691,94 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                                     .background(Color(0xFF1A222E))
                                     .border(1.dp, Color(0xFF324668), RoundedCornerShape(10.dp))
                                     .clickable {
-                                        localServerInput = pc.localUrl
-                                        Toast.makeText(context, "Выбран ${pc.deviceName}: ${pc.localUrl}", Toast.LENGTH_SHORT).show()
+                                        pairingJob?.cancel()
+                                        pairingPc = pc
+                                        pairingCode = null
+                                        pairingStatusText = "Отправка запроса на ${pc.deviceName.ifBlank { "ПК" }}..."
+                                        pairingJob = scope.launch {
+                                            val currentSecret = secretInput.trim()
+                                            if (currentSecret.isNotBlank() && LanPairingClient.probeAuth(pc.localUrl, currentSecret)) {
+                                                localServerInput = pc.localUrl
+                                                diagMessage = null
+                                                pairingPc = null
+                                                pairingCode = null
+                                                pairingStatusText = null
+                                                discoveredPcs = emptyList()
+                                                client.settingsStore.update {
+                                                    it.copy(
+                                                        syncEnabled = true,
+                                                        deviceName = nameInput.ifBlank { it.deviceName },
+                                                        serverUrl = serverInput,
+                                                        localServerUrl = pc.localUrl,
+                                                        syncSecret = currentSecret
+                                                    )
+                                                }
+                                                client.startOrReconnect()
+                                                try {
+                                                    NiobeForegroundService.start(context)
+                                                } catch (_: Throwable) {
+                                                }
+                                                Toast.makeText(context, "Подключено к ${pc.deviceName} (${pc.localUrl})", Toast.LENGTH_SHORT).show()
+                                                return@launch
+                                            }
+
+                                            when (val res = LanPairingClient.pairWithPc(
+                                                pc = pc,
+                                                myDeviceName = nameInput.ifBlank { settings.deviceName },
+                                                onCodeReady = { code ->
+                                                    pairingCode = code
+                                                    pairingStatusText = "Сверьте код и нажмите «Разрешить» на ПК"
+                                                }
+                                            )) {
+                                                is PairingResult.Approved -> {
+                                                    val p = res.payload
+                                                    serverInput = p.serverUrl
+                                                    localServerInput = p.localServerUrl
+                                                    secretInput = p.syncSecret
+                                                    diagMessage = null
+                                                    pairingPc = null
+                                                    pairingCode = null
+                                                    pairingStatusText = null
+                                                    discoveredPcs = emptyList()
+                                                    client.settingsStore.update {
+                                                        it.copy(
+                                                            syncEnabled = true,
+                                                            deviceName = nameInput.ifBlank { it.deviceName },
+                                                            serverUrl = p.serverUrl,
+                                                            localServerUrl = p.localServerUrl,
+                                                            syncSecret = p.syncSecret
+                                                        )
+                                                    }
+                                                    client.startOrReconnect()
+                                                    try {
+                                                        NiobeForegroundService.start(context)
+                                                    } catch (_: Throwable) {
+                                                    }
+                                                    Toast.makeText(context, "Сопряжение с ${pc.deviceName} завершено!", Toast.LENGTH_SHORT).show()
+                                                }
+
+                                                is PairingResult.Rejected -> {
+                                                    pairingPc = null
+                                                    pairingCode = null
+                                                    pairingStatusText = null
+                                                    Toast.makeText(context, "Запрос отклонён на ПК", Toast.LENGTH_SHORT).show()
+                                                }
+
+                                                is PairingResult.Expired -> {
+                                                    pairingPc = null
+                                                    pairingCode = null
+                                                    pairingStatusText = null
+                                                    Toast.makeText(context, "Время подтверждения истекло", Toast.LENGTH_SHORT).show()
+                                                }
+
+                                                is PairingResult.Error -> {
+                                                    pairingPc = null
+                                                    pairingCode = null
+                                                    pairingStatusText = null
+                                                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
                                     }
                                     .padding(horizontal = 10.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -689,8 +789,61 @@ private fun NiobeCompanionScreen(client: NiobeSyncClient) {
                                     Text(pc.deviceName.ifBlank { "Niobe ПК" }, color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                                     Text(pc.localUrl, color = Color(0xFF7EE098), fontSize = 11.sp)
                                 }
-                                Text("Выбрать", color = Color(0xFF8EA2FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Подключить", color = Color(0xFF8EA2FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                             }
+                        }
+                    }
+                }
+
+                pairingPc?.let { activePc ->
+                    Spacer(Modifier.height(8.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF14221B))
+                            .border(1.dp, Color(0xFF30D158), RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Подключение к ${activePc.deviceName.ifBlank { "ПК" }}",
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        pairingCode?.let { code ->
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = code,
+                                color = Color(0xFF7EE098),
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        pairingStatusText?.let { statusMsg ->
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = statusMsg,
+                                color = Color(0xFFC2D2C8),
+                                fontSize = 11.5.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(
+                            onClick = {
+                                pairingJob?.cancel()
+                                pairingJob = null
+                                pairingPc = null
+                                pairingCode = null
+                                pairingStatusText = null
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Отмена", fontSize = 12.sp)
                         }
                     }
                 }

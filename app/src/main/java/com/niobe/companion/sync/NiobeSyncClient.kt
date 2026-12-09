@@ -110,6 +110,8 @@ class NiobeSyncClient private constructor(context: Context) {
     private var lastRemoteClipHash: String = ""
     @Volatile
     private var lastRemoteClipUntilMs: Long = 0L
+    @Volatile
+    private var lastLanDiscoveryMs: Long = 0L
 
     fun startOrReconnect() {
         connectJob?.cancel()
@@ -120,8 +122,8 @@ class NiobeSyncClient private constructor(context: Context) {
             updateState(connected = false, statusText = "Отключено", activeUrl = null, lastError = null, onlineDevices = emptyList())
             return
         }
-        if ((cfg.serverUrl.isBlank() && cfg.localServerUrl.isBlank()) || cfg.syncSecret.isBlank()) {
-            updateState(connected = false, statusText = "Укажите адрес сервера и ключ", activeUrl = null, lastError = null, onlineDevices = emptyList())
+        if (cfg.syncSecret.isBlank()) {
+            updateState(connected = false, statusText = "Нажмите «Найти ПК» или отсканируйте QR", activeUrl = null, lastError = null, onlineDevices = emptyList())
             return
         }
 
@@ -139,11 +141,8 @@ class NiobeSyncClient private constructor(context: Context) {
 
     suspend fun testServerConnection(): String = withContext(Dispatchers.IO) {
         val cfg = settingsStore.current
-        if (cfg.localServerUrl.isBlank() && cfg.serverUrl.isBlank()) {
-            return@withContext "Сначала укажите адрес сервера"
-        }
         if (cfg.syncSecret.isBlank()) {
-            return@withContext "Сначала вставьте секретный ключ SyncSecret"
+            return@withContext "Сначала выберите ПК через автопоиск или вставьте ключ SyncSecret"
         }
 
         val candidates = listOf(cfg.localServerUrl, cfg.serverUrl)
@@ -182,7 +181,16 @@ class NiobeSyncClient private constructor(context: Context) {
                 errors += "$base: ${describeError(base, ex)}"
             }
         }
-        errors.joinToString("\n").ifBlank { "Сервер недоступен" }
+
+        val discovered = LanDiscovery.discoverPcs(timeoutMs = 1100)
+        for (pc in discovered) {
+            if (LanPairingClient.probeAuth(pc.localUrl, cfg.syncSecret)) {
+                settingsStore.update { it.copy(localServerUrl = pc.localUrl) }
+                return@withContext "OK: найден новый IP ПК ${pc.localUrl}, ключ верный"
+            }
+        }
+
+        errors.joinToString("\n").ifBlank { "ПК или сервер недоступен" }
     }
 
     private fun closeActiveSocket() {
@@ -203,11 +211,12 @@ class NiobeSyncClient private constructor(context: Context) {
             val cfg = settingsStore.current
             if (!cfg.syncEnabled) break
 
-            updateState(connected = false, statusText = "Поиск сервера...", activeUrl = null, lastError = _state.value.lastError, onlineDevices = emptyList())
+            updateState(connected = false, statusText = "Поиск ПК / сервера...", activeUrl = null, lastError = _state.value.lastError, onlineDevices = emptyList())
             val activeBase = resolveBestBaseUrl(cfg)
             if (activeBase.isBlank()) {
-                updateState(connected = false, statusText = "Адрес не задан", activeUrl = null, lastError = null, onlineDevices = emptyList())
-                break
+                updateState(connected = false, statusText = "ПК не найден, повтор через 5с...", activeUrl = null, lastError = null, onlineDevices = emptyList())
+                delay(5000L)
+                continue
             }
 
             updateState(connected = false, statusText = "Подключение к $activeBase...", activeUrl = activeBase, lastError = _state.value.lastError, onlineDevices = emptyList())
@@ -300,7 +309,7 @@ class NiobeSyncClient private constructor(context: Context) {
         else -> (t.message ?: t.javaClass.simpleName).take(90)
     }
 
-    private fun resolveBestBaseUrl(cfg: SyncSettings): String {
+    private suspend fun resolveBestBaseUrl(cfg: SyncSettings): String {
         val local = cfg.localServerUrl
         if (local.isNotBlank()) {
             try {
@@ -311,6 +320,19 @@ class NiobeSyncClient private constructor(context: Context) {
             } catch (_: Throwable) {
             }
         }
+
+        val now = System.currentTimeMillis()
+        if (cfg.syncSecret.isNotBlank() && now - lastLanDiscoveryMs >= 10_000L) {
+            lastLanDiscoveryMs = now
+            val discovered = LanDiscovery.discoverPcs(timeoutMs = 900)
+            for (pc in discovered) {
+                if (LanPairingClient.probeAuth(pc.localUrl, cfg.syncSecret)) {
+                    settingsStore.update { it.copy(localServerUrl = pc.localUrl) }
+                    return pc.localUrl
+                }
+            }
+        }
+
         return cfg.serverUrl.ifBlank { local }
     }
 
