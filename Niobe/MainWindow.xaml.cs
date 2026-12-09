@@ -112,6 +112,7 @@ namespace Niobe
         private ClipboardImagePreviewWindow? _imagePreviewWindow;
         private NotificationToastHostWindow? _toastHostWindow;
         private UIElement? _previewCaptureElement;
+        private UpdateCheckResult? _latestUpdateResult;
 
         private NiobeSettings _settings => _settingsService.Current;
 
@@ -248,6 +249,7 @@ namespace Niobe
             UpdateClock();
             SwitchTab(0);
             InitializeSyncService();
+            _ = RunStartupUpdateCheckAsync();
 
             try
             {

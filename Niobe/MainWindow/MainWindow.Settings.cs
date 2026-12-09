@@ -482,6 +482,9 @@ namespace Niobe
                         monitorChoices.ToArray(),
                         _settings.MonitorIndex,
                         val => { _settings.MonitorIndex = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОБНОВЛЕНИЯ NIOBE"));
+                    SettingsContentContainer.Children.Add(CreateUpdateSettingsCard());
                     break;
 
                 case 4: // Захват и запись
@@ -3624,6 +3627,175 @@ namespace Niobe
             Foreground = UiBrushes.Get(136, 136, 152),
             Margin = new Thickness(0, 0, 0, 3)
         };
+
+        private TextBlock? _updateStatusLabel;
+        private Border? _updateApplyButton;
+        private TextBlock? _updateApplyButtonText;
+
+        private async System.Threading.Tasks.Task RunStartupUpdateCheckAsync()
+        {
+            await System.Threading.Tasks.Task.Delay(4000);
+            var res = await UpdateService.CheckForUpdateAsync();
+            _latestUpdateResult = res;
+
+            if (res.UpdateAvailable)
+            {
+                await Dispatcher.BeginInvoke(() =>
+                {
+                    RefreshUpdateCardLabels();
+                    ShowInfoBanner($"Доступно обновление Niobe v{res.LatestVersion} · Настройки → Модули и ПК", isError: false, durationSeconds: 6.5);
+                });
+            }
+        }
+
+        private void RefreshUpdateCardLabels()
+        {
+            if (_updateStatusLabel == null || _updateApplyButton == null || _updateApplyButtonText == null)
+                return;
+
+            var res = _latestUpdateResult;
+            if (res == null)
+            {
+                _updateStatusLabel.Text = $"Текущая версия: v{UpdateService.GetCurrentVersionString()} · Нажмите «Проверить»";
+                _updateStatusLabel.Foreground = UiBrushes.Get(142, 142, 158);
+                _updateApplyButton.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            if (res.UpdateAvailable)
+            {
+                _updateStatusLabel.Text = $"Доступна версия v{res.LatestVersion} (сейчас v{res.CurrentVersion})";
+                _updateStatusLabel.Foreground = UiBrushes.Get(126, 224, 152);
+                _updateApplyButtonText.Text = $"Обновить до v{res.LatestVersion}";
+                _updateApplyButton.Visibility = Visibility.Visible;
+            }
+            else if (!string.IsNullOrWhiteSpace(res.Error))
+            {
+                _updateStatusLabel.Text = $"v{res.CurrentVersion} · {res.Error}";
+                _updateStatusLabel.Foreground = UiBrushes.Get(255, 179, 64);
+                _updateApplyButton.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                _updateStatusLabel.Text = $"Установлена актуальная версия (v{res.CurrentVersion})";
+                _updateStatusLabel.Foreground = UiBrushes.Get(142, 142, 158);
+                _updateApplyButton.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private UIElement CreateUpdateSettingsCard()
+        {
+            var card = CreateSettingsCardContainer();
+            var outer = new StackPanel();
+
+            var topGrid = new Grid();
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _updateStatusLabel = new TextBlock
+            {
+                FontSize = 10.5,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0)
+            };
+            Grid.SetColumn(_updateStatusLabel, 0);
+            topGrid.Children.Add(_updateStatusLabel);
+
+            var btns = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            bool checking = false;
+            var checkBtn = CreateActionChipButton(
+                "Проверить",
+                Color.FromRgb(142, 162, 255),
+                Color.FromRgb(28, 30, 44),
+                Color.FromRgb(48, 52, 76));
+            checkBtn.Margin = new Thickness(0);
+
+            _updateApplyButtonText = new TextBlock
+            {
+                Text = "Обновить",
+                Foreground = UiBrushes.Get(48, 209, 88),
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _updateApplyButton = new Border
+            {
+                Height = 25,
+                Background = UiBrushes.Get(20, 34, 28),
+                BorderBrush = UiBrushes.Get(42, 74, 58),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(9, 0, 9, 0),
+                Margin = new Thickness(6, 0, 0, 0),
+                Cursor = Cursors.Hand,
+                Visibility = Visibility.Collapsed,
+                Child = _updateApplyButtonText
+            };
+
+            checkBtn.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                if (checking) return;
+                checking = true;
+                checkBtn.Opacity = 0.55;
+                if (_updateStatusLabel != null)
+                {
+                    _updateStatusLabel.Text = "Проверка обновлений на GitHub...";
+                    _updateStatusLabel.Foreground = UiBrushes.Get(142, 162, 255);
+                }
+
+                _latestUpdateResult = await UpdateService.CheckForUpdateAsync();
+                checking = false;
+                checkBtn.Opacity = 1.0;
+                RefreshUpdateCardLabels();
+            };
+
+            bool installing = false;
+            _updateApplyButton.MouseLeftButtonDown += async (s, e) =>
+            {
+                e.Handled = true;
+                if (installing || _latestUpdateResult == null || !_latestUpdateResult.UpdateAvailable) return;
+                installing = true;
+                _updateApplyButton.Opacity = 0.6;
+                checkBtn.IsEnabled = false;
+
+                string? err = await UpdateService.DownloadAndApplyUpdateAsync(
+                    _latestUpdateResult,
+                    pct => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_updateApplyButtonText != null)
+                            _updateApplyButtonText.Text = $"Скачивание {Math.Clamp((int)Math.Round(pct * 100), 0, 100)}%";
+                    }),
+                    stage => Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_updateStatusLabel != null)
+                            _updateStatusLabel.Text = stage;
+                    }));
+
+                installing = false;
+                _updateApplyButton.Opacity = 1.0;
+                checkBtn.IsEnabled = true;
+
+                if (!string.IsNullOrEmpty(err) && _updateStatusLabel != null)
+                {
+                    _updateStatusLabel.Text = $"Ошибка: {err}";
+                    _updateStatusLabel.Foreground = UiBrushes.Get(255, 105, 97);
+                    if (_updateApplyButtonText != null && _latestUpdateResult != null)
+                        _updateApplyButtonText.Text = $"Обновить до v{_latestUpdateResult.LatestVersion}";
+                }
+            };
+
+            btns.Children.Add(checkBtn);
+            btns.Children.Add(_updateApplyButton);
+            Grid.SetColumn(btns, 1);
+            topGrid.Children.Add(btns);
+
+            outer.Children.Add(topGrid);
+            card.Child = outer;
+            RefreshUpdateCardLabels();
+            return card;
+        }
 
         #endregion
 
