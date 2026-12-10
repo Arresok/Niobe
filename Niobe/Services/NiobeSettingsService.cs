@@ -22,6 +22,7 @@ namespace Niobe.Services
         public double PanelOpacity { get; set; } = 1.0;
         public double CornerRadius { get; set; } = 26.0;
         public double BorderBrightness { get; set; } = 0.35;
+        public double IslandScale { get; set; } = 1.0;
 
         // Pill & Wave
         public bool ShowCompactClock { get; set; } = true;
@@ -48,6 +49,13 @@ namespace Niobe.Services
         public List<HappServerConfig> HappServers { get; set; } = new();
         public bool ShowQuickTiles { get; set; } = true;
         public bool ShowTrackToasts { get; set; } = true;
+        public bool ShowDiscordCallIsland { get; set; } = true;
+        public bool ShowWindowsNotificationsInIsland { get; set; } = true;
+        public bool SuppressIslandNotifsInFullscreen { get; set; } = true;
+        public int TimerDefaultMinutes { get; set; } = 5;
+        public int PomodoroFocusMinutes { get; set; } = 25;
+        public int PomodoroBreakMinutes { get; set; } = 5;
+        public bool TimerSoundEnabled { get; set; } = true;
         public string CaptureProvider { get; set; } = "Niobe";
         public string ScreenshotsFolder { get; set; } = "";
         public string RecordingsFolder { get; set; } = "";
@@ -100,10 +108,20 @@ namespace Niobe.Services
 
     public readonly record struct ThemePalette(
         Color PillBg,
+        Color PillBgSecondary,
         Color CardBg,
         Color InnerBg,
         Color CardBorder,
         Color PillBorder,
+        Color TextPrimary,
+        Color TextSecondary,
+        Color TextMuted,
+        Color TileBg,
+        Color TileBorder,
+        Color TileHoverBg,
+        Color NavActiveBg,
+        bool IsLight,
+        bool IsLiquidGlass,
         string DisplayName);
 
     public sealed class NiobeSettingsService
@@ -114,13 +132,20 @@ namespace Niobe.Services
 
         public NiobeSettings Current { get; private set; } = new();
 
-        public static readonly (string Key, string Label, Color Swatch)[] ThemePresets = new[]
+        public static readonly (string Key, string Label, Color Swatch, bool IsLight, bool IsGlass)[] ThemePresets = new[]
         {
-            ("Obsidian", "Obsidian", Color.FromRgb(10, 10, 14)),
-            ("OledBlack", "OLED Pure", Color.FromRgb(0, 0, 0)),
-            ("Midnight", "Midnight", Color.FromRgb(12, 16, 30)),
-            ("Graphite", "Graphite", Color.FromRgb(26, 26, 32)),
-            ("Glass", "Frosted", Color.FromRgb(18, 20, 28))
+            ("LiquidGlass", "Жидкое стекло", Color.FromRgb(42, 62, 92), false, true),
+            ("Obsidian", "Обсидиан", Color.FromRgb(10, 10, 14), false, false),
+            ("OledBlack", "OLED", Color.FromRgb(0, 0, 0), false, false),
+            ("Midnight", "Полночь", Color.FromRgb(14, 20, 42), false, false),
+            ("Graphite", "Графит", Color.FromRgb(30, 31, 38), false, false),
+            ("Ocean", "Океан", Color.FromRgb(11, 32, 44), false, false),
+            ("Forest", "Лес", Color.FromRgb(12, 32, 22), false, false),
+            ("Sunset", "Закат", Color.FromRgb(42, 18, 30), false, false),
+            ("Snow", "Снег", Color.FromRgb(242, 244, 250), true, false),
+            ("Sand", "Песок", Color.FromRgb(244, 236, 222), true, false),
+            ("Mint", "Мята", Color.FromRgb(228, 245, 238), true, false),
+            ("Lavender", "Лаванда", Color.FromRgb(236, 231, 250), true, false)
         };
 
         public static readonly string[] AccentPaletteHexes = new[]
@@ -255,65 +280,181 @@ namespace Niobe.Services
             opacity = Math.Clamp(opacity, 0.70, 1.0);
             borderBrightness = Math.Clamp(borderBrightness, 0.0, 1.0);
 
+            if (string.Equals(preset, "Glass", StringComparison.OrdinalIgnoreCase))
+                preset = "LiquidGlass";
+
             Color pillBase;
+            Color pillSecondary;
             Color cardBase;
             Color innerBase;
+            bool isLight = false;
+            bool isLiquidGlass = false;
             string name;
 
             switch (preset)
             {
+                case "LiquidGlass":
+                    pillBase = Color.FromRgb(20, 29, 46);
+                    pillSecondary = Color.FromRgb(30, 43, 66);
+                    cardBase = Color.FromRgb(26, 36, 56);
+                    innerBase = Color.FromRgb(36, 49, 74);
+                    isLiquidGlass = true;
+                    name = "Жидкое стекло";
+                    break;
                 case "OledBlack":
                     pillBase = Color.FromRgb(0, 0, 0);
+                    pillSecondary = Color.FromRgb(4, 4, 6);
                     cardBase = Color.FromRgb(7, 7, 9);
                     innerBase = Color.FromRgb(12, 12, 15);
-                    name = "OLED Pure";
+                    name = "OLED";
                     break;
                 case "Midnight":
                     pillBase = Color.FromRgb(10, 13, 24);
+                    pillSecondary = Color.FromRgb(15, 20, 38);
                     cardBase = Color.FromRgb(16, 20, 34);
                     innerBase = Color.FromRgb(22, 27, 44);
-                    name = "Midnight Blue";
+                    name = "Полночь";
                     break;
                 case "Graphite":
                     pillBase = Color.FromRgb(20, 20, 24);
+                    pillSecondary = Color.FromRgb(27, 28, 34);
                     cardBase = Color.FromRgb(28, 28, 34);
                     innerBase = Color.FromRgb(35, 35, 42);
-                    name = "Graphite";
+                    name = "Графит";
                     break;
-                case "Glass":
-                    pillBase = Color.FromRgb(16, 18, 26);
-                    cardBase = Color.FromRgb(24, 27, 38);
-                    innerBase = Color.FromRgb(30, 34, 48);
-                    if (opacity > 0.90) opacity = 0.88;
-                    name = "Frosted Glass";
+                case "Ocean":
+                    pillBase = Color.FromRgb(8, 22, 32);
+                    pillSecondary = Color.FromRgb(13, 34, 48);
+                    cardBase = Color.FromRgb(14, 30, 42);
+                    innerBase = Color.FromRgb(20, 40, 54);
+                    name = "Океан";
+                    break;
+                case "Forest":
+                    pillBase = Color.FromRgb(9, 22, 16);
+                    pillSecondary = Color.FromRgb(14, 34, 24);
+                    cardBase = Color.FromRgb(14, 30, 21);
+                    innerBase = Color.FromRgb(20, 40, 29);
+                    name = "Лес";
+                    break;
+                case "Sunset":
+                    pillBase = Color.FromRgb(28, 12, 22);
+                    pillSecondary = Color.FromRgb(44, 19, 32);
+                    cardBase = Color.FromRgb(36, 17, 28);
+                    innerBase = Color.FromRgb(46, 23, 36);
+                    name = "Закат";
+                    break;
+                case "Snow":
+                    pillBase = Color.FromRgb(242, 244, 250);
+                    pillSecondary = Color.FromRgb(234, 237, 246);
+                    cardBase = Color.FromRgb(255, 255, 255);
+                    innerBase = Color.FromRgb(236, 239, 246);
+                    isLight = true;
+                    name = "Снег";
+                    break;
+                case "Sand":
+                    pillBase = Color.FromRgb(244, 236, 222);
+                    pillSecondary = Color.FromRgb(236, 226, 208);
+                    cardBase = Color.FromRgb(252, 247, 238);
+                    innerBase = Color.FromRgb(238, 228, 212);
+                    isLight = true;
+                    name = "Песок";
+                    break;
+                case "Mint":
+                    pillBase = Color.FromRgb(228, 245, 238);
+                    pillSecondary = Color.FromRgb(218, 238, 230);
+                    cardBase = Color.FromRgb(246, 253, 249);
+                    innerBase = Color.FromRgb(224, 241, 234);
+                    isLight = true;
+                    name = "Мята";
+                    break;
+                case "Lavender":
+                    pillBase = Color.FromRgb(236, 231, 250);
+                    pillSecondary = Color.FromRgb(227, 220, 245);
+                    cardBase = Color.FromRgb(249, 246, 255);
+                    innerBase = Color.FromRgb(232, 226, 247);
+                    isLight = true;
+                    name = "Лаванда";
                     break;
                 default: // "Obsidian"
                     pillBase = Color.FromRgb(0, 0, 0);
+                    pillSecondary = Color.FromRgb(10, 10, 14);
                     cardBase = Color.FromRgb(18, 18, 20);
                     innerBase = Color.FromRgb(22, 22, 26);
-                    name = "Deep Obsidian";
+                    name = "Обсидиан";
                     break;
             }
 
-            byte alpha = (byte)Math.Clamp((int)Math.Round(opacity * 255.0), 165, 255);
+            double effOpacity = isLiquidGlass ? Math.Min(opacity, 0.84) : opacity;
+            byte alpha = isLiquidGlass
+                ? (byte)Math.Clamp((int)Math.Round(effOpacity * 255.0), 150, 218)
+                : (byte)Math.Clamp((int)Math.Round(effOpacity * 255.0), 165, 255);
             Color pillBg = Color.FromArgb(alpha, pillBase.R, pillBase.G, pillBase.B);
+            Color pillBg2 = Color.FromArgb((byte)Math.Max(135, alpha - 14), pillSecondary.R, pillSecondary.G, pillSecondary.B);
 
-            byte cardAlpha = (byte)Math.Clamp((int)Math.Round(Math.Min(1.0, opacity + 0.06) * 255.0), 180, 255);
+            byte cardAlpha = isLiquidGlass
+                ? (byte)Math.Clamp((int)Math.Round((effOpacity - 0.14) * 255.0), 140, 195)
+                : (byte)Math.Clamp((int)Math.Round(Math.Min(1.0, opacity + 0.06) * 255.0), 180, 255);
             Color cardBg = Color.FromArgb(cardAlpha, cardBase.R, cardBase.G, cardBase.B);
             Color innerBg = Color.FromArgb(cardAlpha, innerBase.R, innerBase.G, innerBase.B);
 
-            // Border brightness scales border tone from subtle (#14141A) up to crisp (#686882)
-            byte bPill = (byte)Math.Clamp((int)Math.Round(22 + borderBrightness * 68), 16, 120);
-            byte bCard = (byte)Math.Clamp((int)Math.Round(24 + borderBrightness * 62), 18, 115);
+            Color pillBorder;
+            Color cardBorder;
+            if (isLight)
+            {
+                byte borderAlpha = (byte)Math.Clamp((int)Math.Round(24 + borderBrightness * 56), 18, 90);
+                pillBorder = Color.FromArgb(borderAlpha, 28, 32, 48);
+                cardBorder = Color.FromArgb((byte)Math.Max(16, borderAlpha - 6), 28, 32, 48);
+            }
+            else if (isLiquidGlass)
+            {
+                byte glassRim = (byte)Math.Clamp((int)Math.Round(72 + borderBrightness * 95), 60, 185);
+                pillBorder = Color.FromArgb(glassRim, 215, 232, 255);
+                cardBorder = Color.FromArgb((byte)Math.Max(42, glassRim - 34), 195, 218, 255);
+            }
+            else
+            {
+                byte bPill = (byte)Math.Clamp((int)Math.Round(22 + borderBrightness * 68), 16, 120);
+                byte bCard = (byte)Math.Clamp((int)Math.Round(24 + borderBrightness * 62), 18, 115);
+                pillBorder = preset == "Midnight"
+                    ? Color.FromRgb((byte)Math.Max(0, bPill - 4), bPill, (byte)Math.Min(255, bPill + 18))
+                    : Color.FromRgb(bPill, bPill, (byte)Math.Min(255, bPill + 6));
+                cardBorder = preset == "Midnight"
+                    ? Color.FromRgb((byte)Math.Max(0, bCard - 4), bCard, (byte)Math.Min(255, bCard + 18))
+                    : Color.FromRgb(bCard, bCard, (byte)Math.Min(255, bCard + 6));
+            }
 
-            Color pillBorder = preset == "Midnight"
-                ? Color.FromRgb((byte)Math.Max(0, bPill - 4), bPill, (byte)Math.Min(255, bPill + 18))
-                : Color.FromRgb(bPill, bPill, (byte)Math.Min(255, bPill + 6));
-            Color cardBorder = preset == "Midnight"
-                ? Color.FromRgb((byte)Math.Max(0, bCard - 4), bCard, (byte)Math.Min(255, bCard + 18))
-                : Color.FromRgb(bCard, bCard, (byte)Math.Min(255, bCard + 6));
+            Color textPrimary = isLight ? Color.FromRgb(21, 22, 30) : Color.FromRgb(245, 245, 250);
+            Color textSecondary = isLight ? Color.FromRgb(68, 70, 86) : Color.FromRgb(192, 192, 206);
+            Color textMuted = isLight ? Color.FromRgb(112, 116, 136) : Color.FromRgb(136, 136, 152);
 
-            return new ThemePalette(pillBg, cardBg, innerBg, cardBorder, pillBorder, name);
+            Color tileBg = isLight
+                ? Color.FromArgb(235, Math.Min((byte)255, (byte)(cardBase.R - 6)), Math.Min((byte)255, (byte)(cardBase.G - 6)), Math.Min((byte)255, (byte)(cardBase.B - 4)))
+                : (isLiquidGlass ? Color.FromArgb(148, 30, 42, 64) : innerBg);
+            Color tileBorder = cardBorder;
+            Color tileHoverBg = isLight
+                ? Color.FromArgb(255, (byte)Math.Max(0, innerBase.R - 8), (byte)Math.Max(0, innerBase.G - 8), (byte)Math.Max(0, innerBase.B - 6))
+                : (isLiquidGlass ? Color.FromArgb(182, 46, 64, 96) : Color.FromRgb((byte)Math.Min(255, innerBase.R + 12), (byte)Math.Min(255, innerBase.G + 12), (byte)Math.Min(255, innerBase.B + 14)));
+            Color navActiveBg = isLight
+                ? Color.FromArgb(28, 20, 24, 38)
+                : (isLiquidGlass ? Color.FromArgb(44, 255, 255, 255) : Color.FromRgb(30, 30, 36));
+
+            return new ThemePalette(
+                pillBg,
+                pillBg2,
+                cardBg,
+                innerBg,
+                cardBorder,
+                pillBorder,
+                textPrimary,
+                textSecondary,
+                textMuted,
+                tileBg,
+                tileBorder,
+                tileHoverBg,
+                navActiveBg,
+                isLight,
+                isLiquidGlass,
+                name);
         }
 
         public static string GetEffectiveScreenshotsFolder(NiobeSettings s) =>
@@ -342,9 +483,13 @@ namespace Niobe.Services
             s.PanelOpacity = Math.Clamp(s.PanelOpacity, 0.70, 1.0);
             s.CornerRadius = Math.Clamp(s.CornerRadius, 14.0, 30.0);
             s.BorderBrightness = Math.Clamp(s.BorderBrightness, 0.0, 1.0);
+            s.IslandScale = Math.Clamp(Math.Round((s.IslandScale <= 0 ? 1.0 : s.IslandScale) * 20.0) / 20.0, 0.80, 1.30);
             s.TopOffset = Math.Clamp(s.TopOffset, 0.0, 24.0);
             s.CollapseDelayMs = Math.Clamp(s.CollapseDelayMs, 150, 1000);
             s.HideTimerSeconds = Math.Clamp(s.HideTimerSeconds, 5, 120);
+            s.TimerDefaultMinutes = Math.Clamp(s.TimerDefaultMinutes <= 0 ? 5 : s.TimerDefaultMinutes, 1, 180);
+            s.PomodoroFocusMinutes = Math.Clamp(s.PomodoroFocusMinutes <= 0 ? 25 : s.PomodoroFocusMinutes, 5, 90);
+            s.PomodoroBreakMinutes = Math.Clamp(s.PomodoroBreakMinutes <= 0 ? 5 : s.PomodoroBreakMinutes, 1, 30);
             s.ClipboardHistoryLimit = Math.Clamp(s.ClipboardHistoryLimit, 5, 100);
             s.RecordFps = s.RecordFps <= 30 ? 30 : 60;
             s.RecordMicGain = Math.Clamp(s.RecordMicGain, 0.5, 2.0);

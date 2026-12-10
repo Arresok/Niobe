@@ -2,9 +2,10 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <!-- Top Main Navigation Pill Button Style -->
     <Style x:Key="HeaderMainTabButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#1E1E22"/>
-        <Setter Property="BorderBrush" Value="#2C2C32"/>
+        <Setter Property="Background" Value="{DynamicResource ThemeNavActiveBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeCardBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Height" Value="28"/>
         <Setter Property="Padding" Value="10,0"/>
@@ -20,10 +21,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#29292F"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#17171A"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeInnerBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -35,7 +36,7 @@
     <Style x:Key="HeaderNavIconButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
         <Setter Property="BorderThickness" Value="0"/>
-        <Setter Property="Foreground" Value="#B8B8C6"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeNavBtnFg}"/>
         <Setter Property="FontFamily" Value="{StaticResource FluentIconFont}"/>
         <Setter Property="FontSize" Value="13.5"/>
         <Setter Property="Width" Value="28"/>
@@ -50,11 +51,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#1C1C20"/>
-                            <Setter Property="Foreground" Value="#FFFFFF"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeNavHoverBg}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#26262B"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -64,10 +65,10 @@
 
     <!-- Quick Action Modern Tile Button Style (2x4 Grid) -->
     <Style x:Key="ModernTileButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#141416"/>
-        <Setter Property="BorderBrush" Value="#202024"/>
+        <Setter Property="Background" Value="{DynamicResource ThemeTileBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeTileBorder}"/>
         <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="Foreground" Value="#F2F2F7"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
         <Setter Property="HorizontalContentAlignment" Value="Left"/>
         <Setter Property="Padding" Value="10,0"/>
         <Setter Property="Cursor" Value="Hand"/>
@@ -83,11 +84,11 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#1F1F24"/>
-                            <Setter TargetName="border" Property="BorderBrush" Value="#32323A"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ThemeCardBorder}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#18181D"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeInnerBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -171,7 +172,7 @@
     <!-- Skip Track Transparent Button Style -->
     <Style x:Key="SkipTrackButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="#D0CAD2"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Width" Value="32"/>
@@ -184,10 +185,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#251F27"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeNavHoverBg}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="#322935"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

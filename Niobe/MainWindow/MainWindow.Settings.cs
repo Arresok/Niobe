@@ -30,6 +30,66 @@ namespace Niobe
         private TextBlock? _syncLiveUrlText;
         private WrapPanel? _syncLiveDevicesPanel;
 
+        private Brush CreateLiquidGlassPillBrush(ThemePalette theme)
+        {
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            g.GradientStops.Add(new GradientStop(theme.PillBg, 0.0));
+            g.GradientStops.Add(new GradientStop(theme.PillBgSecondary, 0.52));
+            g.GradientStops.Add(new GradientStop(theme.PillBg, 1.0));
+            g.Freeze();
+            return g;
+        }
+
+        private Brush CreateLiquidGlassBorderBrush()
+        {
+            byte rimA = (byte)Math.Clamp((int)Math.Round(135 + _settings.BorderBrightness * 105), 115, 240);
+            var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+            g.GradientStops.Add(new GradientStop(Color.FromArgb(rimA, 255, 255, 255), 0.0));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(rimA * 0.55), _userAccentColor.R, _userAccentColor.G, _userAccentColor.B), 0.48));
+            g.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(rimA * 0.42), 210, 228, 255), 1.0));
+            g.Freeze();
+            return g;
+        }
+
+        private void ApplyPillThemeAppearance(bool isExpanded)
+        {
+            if (PillBorder == null) return;
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var corner = isExpanded
+                ? new CornerRadius(_settings.CornerRadius)
+                : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+
+            PillBorder.CornerRadius = corner;
+            if (theme.IsLiquidGlass)
+            {
+                PillBorder.Background = CreateLiquidGlassPillBrush(theme);
+                PillBorder.BorderBrush = CreateLiquidGlassBorderBrush();
+                if (LiquidGlassSheenOverlay != null)
+                {
+                    LiquidGlassSheenOverlay.CornerRadius = corner;
+                    LiquidGlassSheenOverlay.Visibility = Visibility.Visible;
+                }
+            }
+            else
+            {
+                PillBorder.Background = UiBrushes.Get(theme.PillBg);
+                PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+                if (LiquidGlassSheenOverlay != null)
+                {
+                    LiquidGlassSheenOverlay.Visibility = Visibility.Collapsed;
+                }
+            }
+        }
+
+        private static void SetDynamicThemeBrush(string key, Color color)
+        {
+            var res = Application.Current?.Resources;
+            if (res != null)
+            {
+                res[key] = UiBrushes.Get(color);
+            }
+        }
+
         private void ApplySettingsToUI()
         {
             _shimmerStaticApplied = false;
@@ -37,16 +97,47 @@ namespace Niobe
             _userAccentColor = NiobeSettingsService.ParseHexColor(_settings.AccentHex, Color.FromRgb(142, 162, 255));
             var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
 
+            SetDynamicThemeBrush("ThemeTextPrimary", theme.TextPrimary);
+            SetDynamicThemeBrush("ThemeTextSecondary", theme.TextSecondary);
+            SetDynamicThemeBrush("ThemeTextMuted", theme.TextMuted);
+            SetDynamicThemeBrush("ThemeCardBg", theme.CardBg);
+            SetDynamicThemeBrush("ThemeInnerBg", theme.InnerBg);
+            SetDynamicThemeBrush("ThemeCardBorder", theme.CardBorder);
+            SetDynamicThemeBrush("ThemeTileBg", theme.TileBg);
+            SetDynamicThemeBrush("ThemeTileBorder", theme.TileBorder);
+            SetDynamicThemeBrush("ThemeTileHoverBg", theme.TileHoverBg);
+            SetDynamicThemeBrush("ThemeNavBtnFg", theme.TextSecondary);
+            SetDynamicThemeBrush("ThemeNavHoverBg", theme.TileHoverBg);
+            SetDynamicThemeBrush("ThemeNavActiveBg", theme.NavActiveBg);
+            SetDynamicThemeBrush("ThemeStatusChipBg", theme.IsLight ? theme.InnerBg : (theme.IsLiquidGlass ? theme.TileBg : Color.FromRgb(12, 12, 12)));
+            SetDynamicThemeBrush("ThemeStatusChipBorder", theme.IsLight ? theme.CardBorder : (theme.IsLiquidGlass ? theme.CardBorder : Color.FromRgb(28, 28, 28)));
+            SetDynamicThemeBrush("ThemeModalBackdrop", theme.IsLight ? Color.FromArgb(170, 224, 228, 240) : (theme.IsLiquidGlass ? Color.FromArgb(165, 10, 16, 28) : Color.FromArgb(222, 10, 10, 13)));
+            SetDynamicThemeBrush("ThemeModalBg", theme.IsLight ? theme.PillBg : (theme.IsLiquidGlass ? Color.FromArgb(222, 19, 28, 45) : Color.FromRgb(17, 17, 21)));
+            SetDynamicThemeBrush("ThemeRailBg", theme.IsLight ? theme.InnerBg : (theme.IsLiquidGlass ? Color.FromArgb(150, 14, 21, 36) : Color.FromRgb(13, 13, 17)));
+            SetDynamicThemeBrush("ThemeSliderFill", theme.IsLight ? DarkenForLightBg(_userAccentColor) : Colors.White);
+            SetDynamicThemeBrush("ThemeSliderTrack", theme.IsLight ? Color.FromArgb(52, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(72, 255, 255, 255) : Color.FromRgb(43, 43, 48)));
+            SetDynamicThemeBrush("ThemeScrollThumb", theme.IsLight ? Color.FromArgb(80, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(95, 210, 228, 255) : Color.FromRgb(46, 46, 58)));
+            SetDynamicThemeBrush("ThemeScrollThumbHover", theme.IsLight ? Color.FromArgb(130, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(145, 210, 228, 255) : Color.FromRgb(74, 74, 94)));
+            SetDynamicThemeBrush("ThemeInputBg", theme.IsLight ? theme.CardBg : (theme.IsLiquidGlass ? theme.InnerBg : Color.FromRgb(20, 20, 26)));
+            SetDynamicThemeBrush("ThemeInputBorder", theme.CardBorder);
+
+            if (IslandScaleTransform != null)
+            {
+                double scale = Math.Clamp(_settings.IslandScale, 0.80, 1.30);
+                IslandScaleTransform.ScaleX = scale;
+                IslandScaleTransform.ScaleY = scale;
+            }
+
             if (PillBorder != null)
             {
-                bool preserveIphoneBar = IsIphoneBarActive && !_isExpanded;
+                bool preserveIphoneBar = IsIphoneBarActive && !_isExpanded && !_isIslandNotifActive;
                 if (!preserveIphoneBar)
                 {
-                    PillBorder.Background = UiBrushes.Get(theme.PillBg);
-                    PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
-                    PillBorder.CornerRadius = _isExpanded
-                        ? new CornerRadius(_settings.CornerRadius)
-                        : new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+                    ApplyPillThemeAppearance(_isExpanded);
+                }
+                else if (LiquidGlassSheenOverlay != null)
+                {
+                    LiquidGlassSheenOverlay.Visibility = Visibility.Collapsed;
                 }
             }
 
@@ -73,6 +164,26 @@ namespace Niobe
                 ShelfCardBorder.Background = cardBgBrush;
                 ShelfCardBorder.BorderBrush = cardBorderBrush;
             }
+            if (TimerCardBorder != null)
+            {
+                TimerCardBorder.Background = cardBgBrush;
+                TimerCardBorder.BorderBrush = cardBorderBrush;
+            }
+            if (SettingsModalBorder != null)
+            {
+                SettingsModalBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.IsLight ? theme.PillBg : Color.FromRgb(17, 17, 21));
+                SettingsModalBorder.BorderBrush = theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : cardBorderBrush;
+            }
+            if (SourcesMixerModalBorder != null)
+            {
+                SourcesMixerModalBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.IsLight ? theme.PillBg : Color.FromRgb(17, 17, 21));
+                SourcesMixerModalBorder.BorderBrush = theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : cardBorderBrush;
+            }
+            if (WaveVisualizerBorder != null)
+            {
+                WaveVisualizerBorder.Background = theme.IsLight || theme.IsLiquidGlass ? UiBrushes.Get(theme.InnerBg) : UiBrushes.Get(20, 20, 20);
+                WaveVisualizerBorder.BorderBrush = theme.IsLight || theme.IsLiquidGlass ? cardBorderBrush : UiBrushes.Get(34, 34, 34);
+            }
             if (ControlsThemeSubtitle != null)
             {
                 ControlsThemeSubtitle.Text = theme.DisplayName;
@@ -92,8 +203,14 @@ namespace Niobe
                 UpdatePlayerCardShimmer(0, _mediaService.IsPlaying);
             }
 
+            HighlightTabButton(TabMainBtn, _activeTabIndex == 0);
+            HighlightTabButton(TabClipboardBtn, _activeTabIndex == 1);
+            HighlightTabButton(TabShelfBtn, _activeTabIndex == 2);
+            HighlightTabButton(TabControlsBtn, _activeTabIndex == 3);
+            if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, _activeTabIndex == 4);
+
             bool isWinBar = IsIphoneBarActive && !_isExpanded;
-            if (!isWinBar)
+            if (!isWinBar && !_isIslandNotifActive)
             {
                 if (RootLayoutGrid != null) RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
                 if (ClockText != null) ClockText.Visibility = _settings.ShowCompactClock ? Visibility.Visible : Visibility.Collapsed;
@@ -111,6 +228,32 @@ namespace Niobe
                 TimerHideButton.ToolTip = $"Скрыть Niobe на {_settings.HideTimerSeconds} сек.";
             }
 
+            _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
+            _discordCallService.SetEnabled(_settings.ShowDiscordCallIsland);
+            _winNotifService.SetEnabled(_settings.ShowWindowsNotificationsInIsland);
+            UpdateTimerTabUI();
+            UpdateDiscordUI();
+            RefreshCompactActivityUI(animateWidth: false);
+            UpdateSettingsNavVisuals();
+
+            RenderShelfDeviceTargets();
+            RenderShelfItems();
+            UpdateVpnUI(HappVpnService.Instance.IsConnected, HappVpnService.Instance.SelectedServer);
+            UpdateVpnServersUI(HappVpnService.Instance.Servers);
+            if (_isExpanded && _activeTabIndex == 1)
+            {
+                RenderClipboardHistory();
+            }
+            else
+            {
+                _clipboardDirty = true;
+            }
+            if (SourcesMixerOverlay != null && SourcesMixerOverlay.Visibility == Visibility.Visible)
+            {
+                PopulateSourcesDialog();
+            }
+            _toastHostWindow?.SetTheme(theme);
+
             ApplyWindowAndPanelDimensions();
             ApplyMainLayoutToUI();
             UpdateCompactIndicator(force: true);
@@ -118,7 +261,7 @@ namespace Niobe
             _isFullscreenMode = CheckIsForegroundFullscreen();
             _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
 
-            if (!_isHiddenForCapture && !_isExpanded)
+            if (!_isHiddenForCapture && !_isExpanded && !_isIslandNotifActive)
             {
                 RefreshCompactVisualMode(animate: false);
             }
@@ -219,8 +362,9 @@ namespace Niobe
         private void UpdateSettingsNavVisuals()
         {
             var navBtns = new[] { SettingsCatBtn0, SettingsCatBtn1, SettingsCatBtn2, SettingsCatBtn3, SettingsCatBtn4, SettingsCatBtn5, SettingsCatBtn6, SettingsCatBtn7 };
-            var activeBg = UiBrushes.Get(30, 30, 42);
-            var activeBorder = UiBrushes.Get(56, 56, 78);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var activeBg = UiBrushes.Get(theme.NavActiveBg);
+            var activeBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)130 : (byte)150, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
 
             for (int i = 0; i < navBtns.Length; i++)
             {
@@ -252,6 +396,17 @@ namespace Niobe
                     SettingsContentContainer.Children.Add(CreateAccentSwatchGrid());
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ГЕОМЕТРИЯ И ПРОЗРАЧНОСТЬ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Масштаб острова",
+                        "Пропорциональное увеличение или уменьшение всей пилюли (80% – 130%)",
+                        80, 130, Math.Round(Math.Clamp(_settings.IslandScale, 0.80, 1.30) * 100.0),
+                        v => $"{Math.Round(v / 5.0) * 5:0}%",
+                        v =>
+                        {
+                            _settings.IslandScale = Math.Round(v / 5.0) * 5.0 / 100.0;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Прозрачность панели",
                         "Непрозрачность фона острова и карточек",
@@ -437,6 +592,40 @@ namespace Niobe
                         "Тост при смене трека", "Краткое расширение пилюли с названием нового трека",
                         _settings.ShowTrackToasts,
                         val => { _settings.ShowTrackToasts = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЖИВЫЕ АКТИВНОСТИ И УВЕДОМЛЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Уведомления Windows в острове",
+                        "Перехват локальных уведомлений ПК (Telegram, Discord, браузер и др.) в пилюлю",
+                        _settings.ShowWindowsNotificationsInIsland,
+                        val =>
+                        {
+                            _settings.ShowWindowsNotificationsInIsland = val;
+                            _settingsService.Save();
+                            _winNotifService.SetEnabled(val);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Не показывать в полноэкранном режиме",
+                        "Не выводить баннеры уведомлений внутри острова поверх игр и полноэкранного видео",
+                        _settings.SuppressIslandNotifsInFullscreen,
+                        val => { _settings.SuppressIslandNotifsInFullscreen = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Звонки Discord в пилюле",
+                        "Живой индикатор голосового канала с длительностью и кнопкой мута микрофона",
+                        _settings.ShowDiscordCallIsland,
+                        val =>
+                        {
+                            _settings.ShowDiscordCallIsland = val;
+                            _settingsService.Save();
+                            _discordCallService.SetEnabled(val);
+                            UpdateDiscordUI();
+                            RefreshCompactActivityUI(animateWidth: false);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Звук окончания таймера",
+                        "Проигрывать звуковой сигнал при завершении таймера или сессии Помодоро",
+                        _settings.TimerSoundEnabled,
+                        val => { _settings.TimerSoundEnabled = val; _settingsService.Save(); UpdateTimerTabUI(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БУФЕР ОБМЕНА"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
@@ -773,8 +962,9 @@ namespace Niobe
 
         private void ApplyWindowAndPanelDimensions()
         {
-            double targetWinW = Math.Max(780, _settings.ExpandedWidth + 70);
-            double targetWinH = Math.Max(460, _settings.ExpandedHeight + 62);
+            double scale = Math.Clamp(_settings.IslandScale, 0.80, 1.30);
+            double targetWinW = Math.Max(780, Math.Ceiling((_settings.ExpandedWidth + 50) * scale) + 30);
+            double targetWinH = Math.Max(460, Math.Ceiling((_settings.ExpandedHeight + 46) * scale) + 30);
 
             if (Math.Abs(Width - targetWinW) > 0.5) Width = targetWinW;
             if (Math.Abs(Height - targetWinH) > 0.5) Height = targetWinH;
@@ -2144,19 +2334,20 @@ namespace Niobe
 
         private static TextBox CreateDarkInputBox(string initialText, double height = 28)
         {
-            return new TextBox
+            var tb = new TextBox
             {
                 Text = initialText,
                 Height = height,
-                Background = UiBrushes.Get(14, 14, 20),
-                Foreground = Brushes.White,
-                CaretBrush = Brushes.White,
-                BorderBrush = UiBrushes.Get(44, 44, 58),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(8, 4, 8, 4),
                 FontSize = 11,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
+            tb.SetResourceReference(TextBox.BackgroundProperty, "ThemeInputBg");
+            tb.SetResourceReference(TextBox.ForegroundProperty, "ThemeTextPrimary");
+            tb.SetResourceReference(TextBox.CaretBrushProperty, "ThemeTextPrimary");
+            tb.SetResourceReference(TextBox.BorderBrushProperty, "ThemeInputBorder");
+            return tb;
         }
 
         private UIElement CreateFfmpegStatusRow()
@@ -2732,76 +2923,96 @@ namespace Niobe
 
         private static UIElement CreateSettingsSectionHeader(string title)
         {
-            return new TextBlock
+            var tb = new TextBlock
             {
                 Text = title,
                 FontSize = 9.5,
                 FontWeight = FontWeights.Bold,
-                Foreground = UiBrushes.Get(120, 120, 140),
                 Margin = new Thickness(2, 6, 0, 6)
             };
+            tb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            return tb;
         }
 
         private static Border CreateSettingsCardContainer()
         {
-            return new Border
+            var b = new Border
             {
-                Background = UiBrushes.Get(19, 19, 25),
-                BorderBrush = UiBrushes.Get(32, 32, 42),
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(12, 9, 12, 9),
                 Margin = new Thickness(0, 0, 0, 6)
             };
+            b.SetResourceReference(Border.BackgroundProperty, "ThemeTileBg");
+            b.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
+            return b;
         }
 
         private UIElement CreateThemePresetGrid()
         {
             var card = CreateSettingsCardContainer();
-            var grid = new Grid();
-            for (int i = 0; i < NiobeSettingsService.ThemePresets.Length; i++)
+            var grid = new System.Windows.Controls.Primitives.UniformGrid
             {
-                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            }
+                Columns = 4,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
 
             var accentBrush = UiBrushes.Get(_userAccentColor);
-            var idleTileBorder = UiBrushes.Get(44, 44, 58);
-            var idleDot = UiBrushes.Get(90, 90, 110);
-            var idleLabel = UiBrushes.Get(186, 186, 200);
+            var idleDarkBorder = UiBrushes.Get(48, 50, 66);
+            var idleLightBorder = UiBrushes.Get(190, 194, 210);
 
             for (int i = 0; i < NiobeSettingsService.ThemePresets.Length; i++)
             {
                 var preset = NiobeSettingsService.ThemePresets[i];
-                bool selected = string.Equals(_settings.ThemePreset, preset.Key, StringComparison.OrdinalIgnoreCase);
+                bool selected = string.Equals(_settings.ThemePreset, preset.Key, StringComparison.OrdinalIgnoreCase)
+                                || (string.Equals(_settings.ThemePreset, "Glass", StringComparison.OrdinalIgnoreCase) && preset.Key == "LiquidGlass");
+
+                Brush tileBg;
+                if (preset.IsGlass)
+                {
+                    var glassGrad = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+                    glassGrad.GradientStops.Add(new GradientStop(Color.FromRgb(48, 72, 110), 0.0));
+                    glassGrad.GradientStops.Add(new GradientStop(Color.FromRgb(26, 40, 64), 0.55));
+                    glassGrad.GradientStops.Add(new GradientStop(Color.FromRgb(42, 62, 92), 1.0));
+                    glassGrad.Freeze();
+                    tileBg = glassGrad;
+                }
+                else
+                {
+                    tileBg = UiBrushes.Get(preset.Swatch);
+                }
 
                 var tile = new Border
                 {
-                    Background = UiBrushes.Get(preset.Swatch),
-                    BorderBrush = selected ? accentBrush : idleTileBorder,
-                    BorderThickness = new Thickness(selected ? 1.8 : 1.0),
+                    Background = tileBg,
+                    BorderBrush = selected ? accentBrush : (preset.IsLight ? idleLightBorder : (preset.IsGlass ? UiBrushes.Get(125, 165, 225) : idleDarkBorder)),
+                    BorderThickness = new Thickness(selected ? 2.0 : 1.0),
                     CornerRadius = new CornerRadius(9),
-                    Padding = new Thickness(6, 8, 6, 8),
-                    Margin = i < NiobeSettingsService.ThemePresets.Length - 1 ? new Thickness(0, 0, 6, 0) : new Thickness(0),
+                    Padding = new Thickness(4, 7, 4, 7),
+                    Margin = new Thickness(3),
                     Cursor = Cursors.Hand
                 };
 
                 var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
                 sp.Children.Add(new Border
                 {
-                    Width = 18,
+                    Width = 22,
                     Height = 6,
                     CornerRadius = new CornerRadius(3),
-                    Background = selected ? accentBrush : idleDot,
+                    Background = selected ? accentBrush : (preset.IsLight ? UiBrushes.Get(140, 145, 165) : (preset.IsGlass ? UiBrushes.Get(190, 220, 255) : UiBrushes.Get(92, 96, 116))),
                     HorizontalAlignment = HorizontalAlignment.Center,
-                    Margin = new Thickness(0, 0, 0, 6)
+                    Margin = new Thickness(0, 0, 0, 5)
                 });
                 sp.Children.Add(new TextBlock
                 {
                     Text = preset.Label,
-                    FontSize = 10,
+                    FontSize = 9.5,
                     FontWeight = selected ? FontWeights.Bold : FontWeights.Medium,
-                    Foreground = selected ? Brushes.White : idleLabel,
-                    HorizontalAlignment = HorizontalAlignment.Center
+                    Foreground = preset.IsLight
+                        ? UiBrushes.Get(24, 26, 36)
+                        : (selected ? Brushes.White : UiBrushes.Get(220, 222, 234)),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    TextTrimming = TextTrimming.CharacterEllipsis
                 });
                 tile.Child = sp;
 
@@ -2815,7 +3026,6 @@ namespace Niobe
                     RenderSettingsCategory(_activeSettingsCategory);
                 };
 
-                Grid.SetColumn(tile, i);
                 grid.Children.Add(tile);
             }
 
@@ -2831,19 +3041,21 @@ namespace Niobe
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var labelStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            labelStack.Children.Add(new TextBlock
+            var accentTitle = new TextBlock
             {
                 Text = "Цвет акцентов",
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White
-            });
-            labelStack.Children.Add(new TextBlock
+                FontWeight = FontWeights.SemiBold
+            };
+            accentTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            labelStack.Children.Add(accentTitle);
+            var accentSub = new TextBlock
             {
                 Text = "Статус-тег, пин-иконка, активные элементы",
-                FontSize = 9.5,
-                Foreground = UiBrushes.Get(126, 126, 142)
-            });
+                FontSize = 9.5
+            };
+            accentSub.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            labelStack.Children.Add(accentSub);
             Grid.SetColumn(labelStack, 0);
             row.Children.Add(labelStack);
 
@@ -2904,19 +3116,21 @@ namespace Niobe
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-            textStack.Children.Add(new TextBlock
+            var toggleTitle = new TextBlock
             {
                 Text = title,
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White
-            });
-            textStack.Children.Add(new TextBlock
+                FontWeight = FontWeights.SemiBold
+            };
+            toggleTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            textStack.Children.Add(toggleTitle);
+            var toggleSub = new TextBlock
             {
                 Text = subtitle,
-                FontSize = 9.5,
-                Foreground = UiBrushes.Get(126, 126, 142)
-            });
+                FontSize = 9.5
+            };
+            toggleSub.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            textStack.Children.Add(toggleSub);
             Grid.SetColumn(textStack, 0);
             grid.Children.Add(textStack);
 
@@ -2941,13 +3155,19 @@ namespace Niobe
 
             var onBg = UiBrushes.Get(48, 209, 88);
             var onBorder = UiBrushes.Get(64, 224, 104);
-            var offBg = UiBrushes.Get(34, 34, 44);
-            var offBorder = UiBrushes.Get(54, 54, 68);
 
             void RefreshToggleVisual()
             {
-                track.Background = state ? onBg : offBg;
-                track.BorderBrush = state ? onBorder : offBorder;
+                if (state)
+                {
+                    track.Background = onBg;
+                    track.BorderBrush = onBorder;
+                }
+                else
+                {
+                    track.SetResourceReference(Border.BackgroundProperty, "ThemeInnerBg");
+                    track.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
+                }
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 knob.Margin = state ? new Thickness(0, 0, 2, 0) : new Thickness(2, 0, 0, 0);
             }
@@ -2997,19 +3217,21 @@ namespace Niobe
             topGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var titleStack = new StackPanel();
-            titleStack.Children.Add(new TextBlock
+            var sTitle = new TextBlock
             {
                 Text = title,
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White
-            });
-            titleStack.Children.Add(new TextBlock
+                FontWeight = FontWeights.SemiBold
+            };
+            sTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            titleStack.Children.Add(sTitle);
+            var sSub = new TextBlock
             {
                 Text = subtitle,
-                FontSize = 9.5,
-                Foreground = UiBrushes.Get(126, 126, 142)
-            });
+                FontSize = 9.5
+            };
+            sSub.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            titleStack.Children.Add(sSub);
             Grid.SetColumn(titleStack, 0);
             topGrid.Children.Add(titleStack);
 
@@ -3059,30 +3281,47 @@ namespace Niobe
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            textStack.Children.Add(new TextBlock
+            var cTitle = new TextBlock
             {
                 Text = title,
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Brushes.White
-            });
-            textStack.Children.Add(new TextBlock
+                FontWeight = FontWeights.SemiBold
+            };
+            cTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            textStack.Children.Add(cTitle);
+            var cSub = new TextBlock
             {
                 Text = subtitle,
-                FontSize = 9.5,
-                Foreground = UiBrushes.Get(126, 126, 142)
-            });
+                FontSize = 9.5
+            };
+            cSub.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            textStack.Children.Add(cSub);
             Grid.SetColumn(textStack, 0);
             grid.Children.Add(textStack);
 
             var chipsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var chipBorders = new List<(Border Border, TextBlock Label, T Value)>();
 
-            var selBg = UiBrushes.Get(38, 42, 62);
-            var unselBg = UiBrushes.Get(26, 26, 34);
+            var selBg = UiBrushes.Get(Color.FromArgb(48, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
             var selBorder = UiBrushes.Get(_userAccentColor);
-            var unselBorder = UiBrushes.Get(42, 42, 54);
-            var unselFg = UiBrushes.Get(166, 166, 182);
+
+            void ApplyChipState(Border chipBorder, TextBlock chipLabel, bool isSelected)
+            {
+                if (isSelected)
+                {
+                    chipBorder.Background = selBg;
+                    chipBorder.BorderBrush = selBorder;
+                    chipLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+                    chipLabel.FontWeight = FontWeights.SemiBold;
+                }
+                else
+                {
+                    chipBorder.SetResourceReference(Border.BackgroundProperty, "ThemeInnerBg");
+                    chipBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
+                    chipLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextSecondary");
+                    chipLabel.FontWeight = FontWeights.Normal;
+                }
+            }
 
             foreach (var opt in options)
             {
@@ -3094,19 +3333,16 @@ namespace Niobe
                     Padding = new Thickness(8, 0, 8, 0),
                     Margin = new Thickness(4, 0, 0, 0),
                     BorderThickness = new Thickness(1),
-                    Cursor = Cursors.Hand,
-                    Background = active ? selBg : unselBg,
-                    BorderBrush = active ? selBorder : unselBorder
+                    Cursor = Cursors.Hand
                 };
                 var lbl = new TextBlock
                 {
                     Text = opt.Label,
                     FontSize = 10,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Foreground = active ? Brushes.White : unselFg,
-                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal
+                    VerticalAlignment = VerticalAlignment.Center
                 };
                 b.Child = lbl;
+                ApplyChipState(b, lbl, active);
                 chipBorders.Add((b, lbl, opt.Value));
 
                 T capturedVal = opt.Value;
@@ -3116,10 +3352,7 @@ namespace Niobe
                     foreach (var item in chipBorders)
                     {
                         bool isSel = EqualityComparer<T>.Default.Equals(item.Value, capturedVal);
-                        item.Border.Background = isSel ? selBg : unselBg;
-                        item.Border.BorderBrush = isSel ? selBorder : unselBorder;
-                        item.Label.Foreground = isSel ? Brushes.White : unselFg;
-                        item.Label.FontWeight = isSel ? FontWeights.SemiBold : FontWeights.Normal;
+                        ApplyChipState(item.Border, item.Label, isSel);
                     }
                     onSelected(capturedVal);
                 };

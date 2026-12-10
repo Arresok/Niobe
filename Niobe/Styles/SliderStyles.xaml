@@ -22,7 +22,7 @@
                                     <RepeatButton.Template>
                                         <ControlTemplate TargetType="RepeatButton">
                                             <Grid Background="Transparent" Height="20">
-                                                <Border Background="#FFFFFF" Height="3.5" CornerRadius="2" VerticalAlignment="Center"/>
+                                                <Border Background="{DynamicResource ThemeSliderFill}" Height="3.5" CornerRadius="2" VerticalAlignment="Center"/>
                                             </Grid>
                                         </ControlTemplate>
                                     </RepeatButton.Template>
@@ -32,7 +32,7 @@
                                 <Thumb x:Name="Thumb">
                                     <Thumb.Template>
                                         <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Width="10" Height="10" Fill="#FFFFFF" Cursor="Hand"/>
+                                            <Ellipse Width="10" Height="10" Fill="{DynamicResource ThemeSliderFill}" Cursor="Hand"/>
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
@@ -42,7 +42,7 @@
                                     <RepeatButton.Template>
                                         <ControlTemplate TargetType="RepeatButton">
                                             <Grid Background="Transparent" Height="20">
-                                                <Border Background="#2B2B30" Height="3.5" CornerRadius="2" VerticalAlignment="Center"/>
+                                                <Border Background="{DynamicResource ThemeSliderTrack}" Height="3.5" CornerRadius="2" VerticalAlignment="Center"/>
                                             </Grid>
                                         </ControlTemplate>
                                     </RepeatButton.Template>

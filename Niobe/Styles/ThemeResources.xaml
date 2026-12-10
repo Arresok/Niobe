@@ -5,4 +5,29 @@
     <!-- Liquid spring easing -->
     <CubicEase x:Key="FluidEaseOut" EasingMode="EaseOut"/>
     <CubicEase x:Key="FluidEaseInOut" EasingMode="EaseInOut"/>
+
+    <!-- Dynamic Theme Brushes (updated at runtime in ApplySettingsToUI) -->
+    <SolidColorBrush x:Key="ThemeTextPrimary" Color="#F5F5FA"/>
+    <SolidColorBrush x:Key="ThemeTextSecondary" Color="#C0C0CE"/>
+    <SolidColorBrush x:Key="ThemeTextMuted" Color="#888898"/>
+    <SolidColorBrush x:Key="ThemeCardBg" Color="#121214"/>
+    <SolidColorBrush x:Key="ThemeInnerBg" Color="#16161A"/>
+    <SolidColorBrush x:Key="ThemeCardBorder" Color="#202024"/>
+    <SolidColorBrush x:Key="ThemeTileBg" Color="#141416"/>
+    <SolidColorBrush x:Key="ThemeTileBorder" Color="#202024"/>
+    <SolidColorBrush x:Key="ThemeTileHoverBg" Color="#1F1F24"/>
+    <SolidColorBrush x:Key="ThemeNavBtnFg" Color="#B8B8C6"/>
+    <SolidColorBrush x:Key="ThemeNavHoverBg" Color="#1C1C20"/>
+    <SolidColorBrush x:Key="ThemeNavActiveBg" Color="#1E1E22"/>
+    <SolidColorBrush x:Key="ThemeStatusChipBg" Color="#0C0C0C"/>
+    <SolidColorBrush x:Key="ThemeStatusChipBorder" Color="#1C1C1C"/>
+    <SolidColorBrush x:Key="ThemeModalBackdrop" Color="#CC0A0A0D"/>
+    <SolidColorBrush x:Key="ThemeModalBg" Color="#111115"/>
+    <SolidColorBrush x:Key="ThemeRailBg" Color="#0D0D11"/>
+    <SolidColorBrush x:Key="ThemeSliderFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ThemeSliderTrack" Color="#2B2B30"/>
+    <SolidColorBrush x:Key="ThemeScrollThumb" Color="#2E2E3A"/>
+    <SolidColorBrush x:Key="ThemeScrollThumbHover" Color="#4A4A5E"/>
+    <SolidColorBrush x:Key="ThemeInputBg" Color="#14141A"/>
+    <SolidColorBrush x:Key="ThemeInputBorder" Color="#2A2A36"/>
 </ResourceDictionary>

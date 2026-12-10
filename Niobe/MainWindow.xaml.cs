@@ -258,6 +258,7 @@ namespace Niobe
             UpdateClock();
             SwitchTab(0);
             InitializeSyncService();
+            InitializeLiveActivities();
             _ = RunStartupUpdateCheckAsync();
 
             try
@@ -508,6 +509,7 @@ namespace Niobe
             _audioService.Dispose();
             _mediaService.Dispose();
             _clipboardService.Dispose();
+            DisposeLiveActivities();
             _directSyncClient.Dispose();
             _directSyncHost.Dispose();
             _syncService.Dispose();

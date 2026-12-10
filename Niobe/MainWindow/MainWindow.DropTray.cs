@@ -465,6 +465,7 @@ namespace Niobe
             {
                 _toastHostWindow = new NotificationToastHostWindow();
                 _toastHostWindow.SetMonitorIndex(_settings.MonitorIndex);
+                _toastHostWindow.SetTheme(NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness));
                 _toastHostWindow.ReplyRequested += (targetId, notifId, replyText) =>
                 {
                     _ = Task.Run(async () =>
@@ -832,6 +833,14 @@ namespace Niobe
             }
 
             ShelfDevicesBar.Visibility = Visibility.Visible;
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var chipBg = UiBrushes.Get(theme.TileBg);
+            var chipBorder = UiBrushes.Get(theme.TileBorder);
+            var chipHoverBg = UiBrushes.Get(theme.TileHoverBg);
+            var accentFg = UiBrushes.Get(theme.IsLight ? DarkenForLightBg(_userAccentColor) : _userAccentColor);
+            var onlineBrush = UiBrushes.Get(theme.IsLight ? Color.FromRgb(22, 138, 62) : Color.FromRgb(126, 224, 152));
+            var devNameFg = UiBrushes.Get(theme.TextPrimary);
+
             foreach (var dev in remoteDevices)
             {
                 var capturedDev = dev;
@@ -841,7 +850,7 @@ namespace Niobe
                 var statusText = new TextBlock
                 {
                     Text = statusSub,
-                    Foreground = UiBrushes.Get(126, 224, 152),
+                    Foreground = onlineBrush,
                     FontSize = 9.5,
                     Margin = new Thickness(6, 0, 0, 0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -852,8 +861,8 @@ namespace Niobe
                 {
                     Height = 28,
                     CornerRadius = new CornerRadius(9),
-                    Background = UiBrushes.Get(22, 22, 32),
-                    BorderBrush = UiBrushes.Get(48, 48, 64),
+                    Background = chipBg,
+                    BorderBrush = chipBorder,
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(10, 0, 10, 0),
                     Margin = new Thickness(0, 0, 6, 4),
@@ -867,7 +876,7 @@ namespace Niobe
                 {
                     Text = glyph,
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(_userAccentColor),
+                    Foreground = accentFg,
                     FontSize = 11.5,
                     Margin = new Thickness(0, 0, 6, 0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -875,7 +884,7 @@ namespace Niobe
                 row.Children.Add(new TextBlock
                 {
                     Text = dev.DeviceName,
-                    Foreground = Brushes.White,
+                    Foreground = devNameFg,
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center
@@ -888,7 +897,7 @@ namespace Niobe
                     if (e.Data.GetDataPresent(DataFormats.FileDrop))
                     {
                         chip.BorderBrush = UiBrushes.Get(_userAccentColor);
-                        chip.Background = UiBrushes.Get(32, 34, 48);
+                        chip.Background = chipHoverBg;
                         e.Effects = DragDropEffects.Copy;
                         e.Handled = true;
                     }
@@ -903,13 +912,13 @@ namespace Niobe
                 };
                 chip.DragLeave += (s, e) =>
                 {
-                    chip.BorderBrush = UiBrushes.Get(48, 48, 64);
-                    chip.Background = UiBrushes.Get(22, 22, 32);
+                    chip.BorderBrush = chipBorder;
+                    chip.Background = chipBg;
                 };
                 chip.Drop += async (s, e) =>
                 {
-                    chip.BorderBrush = UiBrushes.Get(48, 48, 64);
-                    chip.Background = UiBrushes.Get(22, 22, 32);
+                    chip.BorderBrush = chipBorder;
+                    chip.Background = chipBg;
                     _isDraggingExternalFile = false;
                     HighlightShelfDropZone(false);
 
@@ -1016,10 +1025,19 @@ namespace Niobe
             ShelfEmptyState.Visibility = Visibility.Collapsed;
             ShelfItemsScroll.Visibility = Visibility.Visible;
 
-            var cardBg = UiBrushes.Get(22, 22, 26);
-            var cardBorderNormal = UiBrushes.Get(38, 38, 46);
-            var cardBgHover = UiBrushes.Get(30, 30, 38);
-            var cardBorderHover = UiBrushes.Get(54, 54, 68);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var cardBg = UiBrushes.Get(theme.TileBg);
+            var cardBorderNormal = UiBrushes.Get(theme.TileBorder);
+            var cardBgHover = UiBrushes.Get(theme.TileHoverBg);
+            var cardBorderHover = UiBrushes.Get(theme.PillBorder);
+            var titleFg = UiBrushes.Get(theme.TextPrimary);
+            var subFg = UiBrushes.Get(theme.TextMuted);
+            var btnBg = UiBrushes.Get(theme.InnerBg);
+            var btnBorder = UiBrushes.Get(theme.CardBorder);
+            var btnFg = UiBrushes.Get(theme.TextSecondary);
+            var accentFg = UiBrushes.Get(theme.IsLight ? DarkenForLightBg(_userAccentColor) : _userAccentColor);
+            var sendBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)46, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+            var sendBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)125, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
             var remoteDevices = GetCombinedRemoteDevices();
 
             foreach (var item in _shelfItems)
@@ -1092,13 +1110,13 @@ namespace Niobe
                 grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
                 var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-                left.Children.Add(BuildFilePreviewIcon(captured.FilePath));
+                left.Children.Add(BuildFilePreviewIcon(captured.FilePath, theme, accentFg));
 
                 var infoStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, MaxWidth = 345 };
                 infoStack.Children.Add(new TextBlock
                 {
                     Text = captured.FileName,
-                    Foreground = UiBrushes.Get(234, 234, 242),
+                    Foreground = titleFg,
                     FontSize = 11.5,
                     FontWeight = FontWeights.Medium,
                     TextTrimming = TextTrimming.CharacterEllipsis
@@ -1112,7 +1130,7 @@ namespace Niobe
                 infoStack.Children.Add(new TextBlock
                 {
                     Text = sub,
-                    Foreground = UiBrushes.Get(118, 118, 134),
+                    Foreground = subFg,
                     FontSize = 9.5
                 });
                 left.Children.Add(infoStack);
@@ -1128,8 +1146,8 @@ namespace Niobe
                     var sendChip = new Border
                     {
                         Height = 24,
-                        Background = UiBrushes.Get(30, 32, 46),
-                        BorderBrush = UiBrushes.Get(52, 56, 82),
+                        Background = sendBg,
+                        BorderBrush = sendBorder,
                         BorderThickness = new Thickness(1),
                         CornerRadius = new CornerRadius(8),
                         Padding = new Thickness(9, 0, 9, 0),
@@ -1140,7 +1158,7 @@ namespace Niobe
                         Child = new TextBlock
                         {
                             Text = remoteDevices.Count == 1 ? $"На {targetDev.DeviceName}" : "Отправить",
-                            Foreground = UiBrushes.Get(142, 162, 255),
+                            Foreground = accentFg,
                             FontSize = 10,
                             FontWeight = FontWeights.SemiBold,
                             VerticalAlignment = VerticalAlignment.Center
@@ -1171,8 +1189,8 @@ namespace Niobe
                 {
                     Width = 24,
                     Height = 24,
-                    Background = UiBrushes.Get(26, 26, 32),
-                    BorderBrush = UiBrushes.Get(40, 40, 48),
+                    Background = btnBg,
+                    BorderBrush = btnBorder,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     Margin = new Thickness(0, 0, 5, 0),
@@ -1181,7 +1199,7 @@ namespace Niobe
                     {
                         Text = "\uE8B7",
                         FontFamily = UiBrushes.FluentIconFont,
-                        Foreground = UiBrushes.Get(182, 182, 198),
+                        Foreground = btnFg,
                         FontSize = 10,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
@@ -1199,8 +1217,8 @@ namespace Niobe
                 {
                     Width = 24,
                     Height = 24,
-                    Background = UiBrushes.Get(26, 26, 32),
-                    BorderBrush = UiBrushes.Get(40, 40, 48),
+                    Background = btnBg,
+                    BorderBrush = btnBorder,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     ToolTip = "Убрать с полки",
@@ -1208,7 +1226,7 @@ namespace Niobe
                     {
                         Text = "\uE711",
                         FontFamily = UiBrushes.FluentIconFont,
-                        Foreground = UiBrushes.Get(176, 176, 192),
+                        Foreground = btnFg,
                         FontSize = 9.5,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
@@ -1231,7 +1249,7 @@ namespace Niobe
             }
         }
 
-        private static Border BuildFilePreviewIcon(string filePath)
+        private static Border BuildFilePreviewIcon(string filePath, ThemePalette theme, Brush accentFg)
         {
             string ext = Path.GetExtension(filePath).ToLowerInvariant();
             if (ext is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" or ".gif")
@@ -1259,7 +1277,7 @@ namespace Niobe
                         Width = 30,
                         Height = 30,
                         CornerRadius = new CornerRadius(8),
-                        BorderBrush = UiBrushes.Get(48, 48, 60),
+                        BorderBrush = UiBrushes.Get(theme.CardBorder),
                         BorderThickness = new Thickness(1),
                         Margin = new Thickness(0, 0, 9, 0),
                         Child = rect
@@ -1282,15 +1300,15 @@ namespace Niobe
                 Width = 30,
                 Height = 30,
                 CornerRadius = new CornerRadius(8),
-                Background = UiBrushes.Get(28, 28, 38),
-                BorderBrush = UiBrushes.Get(44, 44, 58),
+                Background = UiBrushes.Get(theme.InnerBg),
+                BorderBrush = UiBrushes.Get(theme.CardBorder),
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(0, 0, 9, 0),
                 Child = new TextBlock
                 {
                     Text = glyph,
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(142, 162, 255),
+                    Foreground = accentFg,
                     FontSize = 12.5,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center

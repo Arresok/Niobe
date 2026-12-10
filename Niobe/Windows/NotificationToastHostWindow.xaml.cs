@@ -15,6 +15,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Niobe.Helpers;
 using Niobe.Native;
+using Niobe.Services;
 using Niobe.Sync.Protocol;
 
 namespace Niobe.Windows
@@ -27,6 +28,25 @@ namespace Niobe.Windows
         private readonly List<ToastEntry> _activeToasts = new();
         private IntPtr _hWnd;
         private int _monitorIndex;
+        private ThemePalette _theme = NiobeSettingsService.GetThemeColors("Obsidian", 1.0, 0.35);
+
+        public void SetTheme(ThemePalette theme)
+        {
+            _theme = theme;
+        }
+
+        private Brush GetToastCardBackground()
+        {
+            if (_theme.IsLiquidGlass)
+            {
+                var g = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+                g.GradientStops.Add(new GradientStop(_theme.PillBg, 0.0));
+                g.GradientStops.Add(new GradientStop(_theme.PillBgSecondary, 1.0));
+                g.Freeze();
+                return g;
+            }
+            return UiBrushes.Get(_theme.IsLight ? _theme.PillBg : Color.FromArgb(242, _theme.CardBg.R, _theme.CardBg.G, _theme.CardBg.B));
+        }
 
         public event Action<string, string, string>? ReplyRequested;
         public event Action<string, string>? DismissedByUser;
@@ -96,8 +116,8 @@ namespace Niobe.Windows
             var slideTransform = new TranslateTransform(64, 0);
             var card = new Border
             {
-                Background = UiBrushes.Get(Color.FromArgb(242, 16, 16, 20)),
-                BorderBrush = UiBrushes.Get(46, 46, 60),
+                Background = GetToastCardBackground(),
+                BorderBrush = UiBrushes.Get(_theme.CardBorder),
                 BorderThickness = new Thickness(1.1),
                 CornerRadius = new CornerRadius(16),
                 Margin = new Thickness(0, 0, 0, 10),
@@ -110,7 +130,7 @@ namespace Niobe.Windows
                     Color = Colors.Black,
                     BlurRadius = 24,
                     ShadowDepth = 4,
-                    Opacity = 0.75
+                    Opacity = _theme.IsLight ? 0.24 : 0.75
                 }
             };
 
@@ -162,8 +182,8 @@ namespace Niobe.Windows
                     Width = 20,
                     Height = 20,
                     CornerRadius = new CornerRadius(6),
-                    Background = UiBrushes.Get(26, 26, 36),
-                    BorderBrush = UiBrushes.Get(46, 46, 62),
+                    Background = UiBrushes.Get(_theme.InnerBg),
+                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
                     BorderThickness = new Thickness(1),
                     Margin = new Thickness(0, 0, 7, 0),
                     Child = new TextBlock
@@ -182,7 +202,7 @@ namespace Niobe.Windows
             headerLeft.Children.Add(new TextBlock
             {
                 Text = appLabel,
-                Foreground = UiBrushes.Get(196, 196, 212),
+                Foreground = UiBrushes.Get(_theme.TextSecondary),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -194,8 +214,8 @@ namespace Niobe.Windows
             {
                 headerLeft.Children.Add(new Border
                 {
-                    Background = UiBrushes.Get(26, 26, 36),
-                    BorderBrush = UiBrushes.Get(42, 42, 56),
+                    Background = UiBrushes.Get(_theme.InnerBg),
+                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(5, 1, 5, 1),
@@ -221,8 +241,8 @@ namespace Niobe.Windows
                 Width = 22,
                 Height = 22,
                 CornerRadius = new CornerRadius(7),
-                Background = UiBrushes.Get(24, 24, 30),
-                BorderBrush = UiBrushes.Get(40, 40, 50),
+                Background = UiBrushes.Get(_theme.InnerBg),
+                BorderBrush = UiBrushes.Get(_theme.CardBorder),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = "Закрыть",
@@ -230,7 +250,7 @@ namespace Niobe.Windows
                 {
                     Text = "\uE711",
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(170, 170, 188),
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
                     FontSize = 9,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -248,7 +268,7 @@ namespace Niobe.Windows
                 textStack.Children.Add(new TextBlock
                 {
                     Text = payload.Title,
-                    Foreground = Brushes.White,
+                    Foreground = UiBrushes.Get(_theme.TextPrimary),
                     FontSize = 12.5,
                     FontWeight = FontWeights.Bold,
                     TextWrapping = TextWrapping.Wrap,
@@ -262,7 +282,7 @@ namespace Niobe.Windows
                 textStack.Children.Add(new TextBlock
                 {
                     Text = payload.Body,
-                    Foreground = UiBrushes.Get(210, 210, 224),
+                    Foreground = UiBrushes.Get(_theme.TextSecondary),
                     FontSize = 11.5,
                     LineHeight = 16.5,
                     LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
@@ -342,10 +362,10 @@ namespace Niobe.Windows
                 replyBox = new TextBox
                 {
                     Height = 28,
-                    Background = UiBrushes.Get(12, 12, 18),
-                    Foreground = Brushes.White,
-                    CaretBrush = Brushes.White,
-                    BorderBrush = UiBrushes.Get(52, 52, 68),
+                    Background = UiBrushes.Get(_theme.InnerBg),
+                    Foreground = UiBrushes.Get(_theme.TextPrimary),
+                    CaretBrush = UiBrushes.Get(_theme.TextPrimary),
+                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(8, 4, 8, 4),
                     FontSize = 11,
@@ -477,7 +497,7 @@ namespace Niobe.Windows
             infoStack.Children.Add(new TextBlock
             {
                 Text = $"Устройство «{deviceName}» хочет подключиться к этому ПК",
-                Foreground = Brushes.White,
+                Foreground = UiBrushes.Get(_theme.TextPrimary),
                 FontSize = 12,
                 FontWeight = FontWeights.SemiBold,
                 TextWrapping = TextWrapping.Wrap,
@@ -575,7 +595,7 @@ namespace Niobe.Windows
                 onDismissed: () => Decide(false));
         }
 
-        private static (Border Card, Grid ContentRoot, StackPanel HeaderLeft, Border CloseBtn) CreateCardScaffold(
+        private (Border Card, Grid ContentRoot, StackPanel HeaderLeft, Border CloseBtn) CreateCardScaffold(
             Color accent,
             TranslateTransform slideTransform,
             string iconGlyph,
@@ -584,8 +604,8 @@ namespace Niobe.Windows
         {
             var card = new Border
             {
-                Background = UiBrushes.Get(Color.FromArgb(242, 16, 16, 20)),
-                BorderBrush = UiBrushes.Get(46, 46, 60),
+                Background = GetToastCardBackground(),
+                BorderBrush = UiBrushes.Get(_theme.CardBorder),
                 BorderThickness = new Thickness(1.1),
                 CornerRadius = new CornerRadius(16),
                 Margin = new Thickness(0, 0, 0, 10),
@@ -598,7 +618,7 @@ namespace Niobe.Windows
                     Color = Colors.Black,
                     BlurRadius = 24,
                     ShadowDepth = 4,
-                    Opacity = 0.75
+                    Opacity = _theme.IsLight ? 0.24 : 0.75
                 }
             };
 
@@ -630,8 +650,8 @@ namespace Niobe.Windows
                 Width = 20,
                 Height = 20,
                 CornerRadius = new CornerRadius(6),
-                Background = UiBrushes.Get(26, 26, 36),
-                BorderBrush = UiBrushes.Get(46, 46, 62),
+                Background = UiBrushes.Get(_theme.InnerBg),
+                BorderBrush = UiBrushes.Get(_theme.CardBorder),
                 BorderThickness = new Thickness(1),
                 Margin = new Thickness(0, 0, 7, 0),
                 Child = new TextBlock
@@ -648,7 +668,7 @@ namespace Niobe.Windows
             headerLeft.Children.Add(new TextBlock
             {
                 Text = headerLabel,
-                Foreground = UiBrushes.Get(196, 196, 212),
+                Foreground = UiBrushes.Get(_theme.TextSecondary),
                 FontSize = 11,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
@@ -660,8 +680,8 @@ namespace Niobe.Windows
             {
                 headerLeft.Children.Add(new Border
                 {
-                    Background = UiBrushes.Get(26, 26, 36),
-                    BorderBrush = UiBrushes.Get(42, 42, 56),
+                    Background = UiBrushes.Get(_theme.InnerBg),
+                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(6),
                     Padding = new Thickness(5, 1, 5, 1),
@@ -687,8 +707,8 @@ namespace Niobe.Windows
                 Width = 22,
                 Height = 22,
                 CornerRadius = new CornerRadius(7),
-                Background = UiBrushes.Get(24, 24, 30),
-                BorderBrush = UiBrushes.Get(40, 40, 50),
+                Background = UiBrushes.Get(_theme.InnerBg),
+                BorderBrush = UiBrushes.Get(_theme.CardBorder),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = "Закрыть",
@@ -696,7 +716,7 @@ namespace Niobe.Windows
                 {
                     Text = "\uE711",
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(170, 170, 188),
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
                     FontSize = 9,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -911,14 +931,14 @@ namespace Niobe.Windows
             };
         }
 
-        private static Border CreateSecondaryPill(string label)
+        private Border CreateSecondaryPill(string label)
         {
             return new Border
             {
                 Height = 26,
                 CornerRadius = new CornerRadius(8),
-                Background = UiBrushes.Get(28, 28, 36),
-                BorderBrush = UiBrushes.Get(48, 48, 62),
+                Background = UiBrushes.Get(_theme.TileBg),
+                BorderBrush = UiBrushes.Get(_theme.TileBorder),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(10, 0, 10, 0),
                 Margin = new Thickness(0, 0, 6, 0),
@@ -926,7 +946,7 @@ namespace Niobe.Windows
                 Child = new TextBlock
                 {
                     Text = label,
-                    Foreground = UiBrushes.Get(220, 220, 232),
+                    Foreground = UiBrushes.Get(_theme.TextPrimary),
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold,
                     VerticalAlignment = VerticalAlignment.Center

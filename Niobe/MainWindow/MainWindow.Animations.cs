@@ -21,9 +21,9 @@ namespace Niobe
             if (_waveBars.Length != 14 || Visibility != Visibility.Visible) return;
 
             bool isPlaying = _mediaService.IsPlaying;
-            bool needWave = !_isExpanded && !IsIphoneBarActive && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
+            bool needWave = !_isExpanded && !IsIphoneBarActive && !_isIslandNotifActive && _selectedCompactActivity == CompactActivityKind.Media && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
             bool needShimmer = _isExpanded && MainTabView.Visibility == Visibility.Visible;
-            bool needRecPulse = _isRecording && RecordingDot != null;
+            bool needRecPulse = _isRecording && (RecordingDot != null || CompactRecDot != null);
             bool needAccentLerp = Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
                                   Math.Abs(_targetAccentColor.G - _currentAccentG) > 0.3 ||
                                   Math.Abs(_targetAccentColor.B - _currentAccentB) > 0.3;
@@ -39,7 +39,9 @@ namespace Niobe
 
             if (needRecPulse)
             {
-                RecordingDot!.Opacity = 0.55 + 0.45 * Math.Abs(Math.Sin(t * 3.0));
+                double recOpacity = 0.55 + 0.45 * Math.Abs(Math.Sin(t * 3.0));
+                if (RecordingDot != null) RecordingDot.Opacity = recOpacity;
+                if (CompactRecDot != null) CompactRecDot.Opacity = recOpacity;
             }
 
             if (needAccentLerp)
@@ -132,14 +134,14 @@ namespace Niobe
         {
             try
             {
+                var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
                 if (!_settings.AdaptivePlayerGlow)
                 {
                     if (_shimmerStaticApplied) return;
 
-                    var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
                     PlayerCardBgStop0.Color = theme.InnerBg;
                     PlayerCardBgStop1.Color = theme.CardBg;
-                    PlayerCardBgStop2.Color = theme.PillBg;
+                    PlayerCardBgStop2.Color = theme.IsLight ? theme.CardBg : theme.PillBg;
 
                     PlayerCardBorderStop0.Color = Color.FromArgb(140, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B);
                     PlayerCardBorderStop1.Color = theme.CardBorder;
@@ -150,6 +152,7 @@ namespace Niobe
                         PlayerProgressFillStop0.Color = _userAccentColor;
                         PlayerProgressFillStop1.Color = _userAccentColor;
                     }
+                    ExpandedAppSource.Foreground = UiBrushes.Get(theme.TextMuted);
                     _shimmerStaticApplied = true;
                     return;
                 }
@@ -178,23 +181,42 @@ namespace Niobe
                 PlayerCardBorderBrush.StartPoint = new Point(0.5 - Math.Cos(borderAngle) * 0.5, 0.5 - Math.Sin(borderAngle) * 0.5);
                 PlayerCardBorderBrush.EndPoint = new Point(0.5 + Math.Cos(borderAngle) * 0.5, 0.5 + Math.Sin(borderAngle) * 0.5);
 
-                double bgLuma0 = 0.15 + 0.04 * Math.Sin(t * (speed * 1.2));
-                double bgLuma1 = 0.08 + 0.03 * Math.Cos(t * speed);
-
-                PlayerCardBgStop0.Color = HsvToColor(h1, sat * 0.75, bgLuma0);
-                PlayerCardBgStop1.Color = HsvToColor(h2, sat * 0.65, bgLuma1);
-                PlayerCardBgStop2.Color = Color.FromRgb(10, 10, 12);
-
-                double borderGlow = isPlaying ? (0.46 + 0.14 * Math.Sin(t * 1.6)) : 0.32;
-                PlayerCardBorderStop0.Color = HsvToColor(h1, sat * 0.75, borderGlow);
-                PlayerCardBorderStop1.Color = HsvToColor(h2, sat * 0.55, borderGlow * 0.42);
-                if (PlayerCardBorderStop2 != null)
+                if (theme.IsLight)
                 {
-                    PlayerCardBorderStop2.Color = Color.FromRgb(22, 18, 24);
+                    Color c0 = HsvToColor(h1, sat * 0.22, 0.96);
+                    Color c1 = HsvToColor(h2, sat * 0.14, 0.93);
+                    PlayerCardBgStop0.Color = Color.FromArgb(245, c0.R, c0.G, c0.B);
+                    PlayerCardBgStop1.Color = Color.FromArgb(245, c1.R, c1.G, c1.B);
+                    PlayerCardBgStop2.Color = theme.CardBg;
+
+                    double bVal = isPlaying ? (0.68 + 0.10 * Math.Sin(t * 1.6)) : 0.55;
+                    PlayerCardBorderStop0.Color = HsvToColor(h1, sat * 0.55, bVal);
+                    PlayerCardBorderStop1.Color = HsvToColor(h2, sat * 0.35, bVal * 0.82);
+                    if (PlayerCardBorderStop2 != null) PlayerCardBorderStop2.Color = theme.CardBorder;
+                }
+                else
+                {
+                    double bgLuma0 = 0.15 + 0.04 * Math.Sin(t * (speed * 1.2));
+                    double bgLuma1 = 0.08 + 0.03 * Math.Cos(t * speed);
+                    byte bgA = theme.IsLiquidGlass ? (byte)172 : (byte)255;
+
+                    Color g0 = HsvToColor(h1, sat * 0.75, bgLuma0);
+                    Color g1 = HsvToColor(h2, sat * 0.65, bgLuma1);
+                    PlayerCardBgStop0.Color = Color.FromArgb(bgA, g0.R, g0.G, g0.B);
+                    PlayerCardBgStop1.Color = Color.FromArgb(bgA, g1.R, g1.G, g1.B);
+                    PlayerCardBgStop2.Color = theme.IsLiquidGlass ? Color.FromArgb(150, 18, 26, 42) : Color.FromRgb(10, 10, 12);
+
+                    double borderGlow = isPlaying ? (0.46 + 0.14 * Math.Sin(t * 1.6)) : 0.32;
+                    PlayerCardBorderStop0.Color = HsvToColor(h1, sat * 0.75, borderGlow);
+                    PlayerCardBorderStop1.Color = HsvToColor(h2, sat * 0.55, borderGlow * 0.42);
+                    if (PlayerCardBorderStop2 != null)
+                    {
+                        PlayerCardBorderStop2.Color = theme.IsLiquidGlass ? Color.FromArgb(95, 200, 224, 255) : Color.FromRgb(22, 18, 24);
+                    }
                 }
 
-                Color fillPrimary = HsvToColor(h1, Math.Min(1.0, sat * 1.15), 0.95);
-                Color fillSecondary = HsvToColor(h2, Math.Min(1.0, sat * 1.05), 0.88);
+                Color fillPrimary = HsvToColor(h1, Math.Min(1.0, sat * 1.15), theme.IsLight ? 0.82 : 0.95);
+                Color fillSecondary = HsvToColor(h2, Math.Min(1.0, sat * 1.05), theme.IsLight ? 0.74 : 0.88);
 
                 if (PlayerProgressFillBrush != null && PlayerProgressFill.Background == PlayerProgressFillBrush)
                 {
@@ -206,7 +228,7 @@ namespace Niobe
                     solidFill.Color = fillPrimary;
                 }
 
-                Color tagColor = HsvToColor(h1, sat * 0.60, 0.78);
+                Color tagColor = HsvToColor(h1, sat * (theme.IsLight ? 0.75 : 0.60), theme.IsLight ? 0.56 : 0.78);
                 if (ExpandedAppSource.Foreground is SolidColorBrush tagBrush && !tagBrush.IsFrozen)
                 {
                     tagBrush.Color = tagColor;
@@ -385,6 +407,10 @@ namespace Niobe
 
         private double CalculateCompactWidth()
         {
+            if (_selectedCompactActivity == CompactActivityKind.Timer) return 300;
+            if (_selectedCompactActivity == CompactActivityKind.Discord) return 276;
+            if (_selectedCompactActivity == CompactActivityKind.Recording) return 260;
+
             double targetWidth = COMPACT_WIDTH;
             if (_hasTrackCover && _settings.ShowCompactCover) targetWidth += 32;
             targetWidth += GetIndicatorSlotWidth();
@@ -398,30 +424,36 @@ namespace Niobe
 
         public void UpdatePillWidth(bool animate = true)
         {
-            if (_isExpanded || IsIphoneBarActive) return;
+            if (_isExpanded || IsIphoneBarActive || _isIslandNotifActive) return;
 
             double targetWidth = CalculateCompactWidth();
+            double targetHeight = GetTargetCompactHeight();
 
             if (animate)
             {
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetWidth;
+                double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : targetHeight;
                 var widthAnim = new DoubleAnimation(startWidth, targetWidth, TimeSpan.FromMilliseconds(300))
                 {
                     EasingFunction = FluidEaseOut
                 };
                 widthAnim.Completed += (s, e) => UpdateMarqueeAnimation();
                 PillBorder.BeginAnimation(WidthProperty, widthAnim);
+                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, targetHeight, TimeSpan.FromMilliseconds(260)) { EasingFunction = FluidEaseOut });
             }
             else
             {
+                PillBorder.BeginAnimation(WidthProperty, null);
+                PillBorder.BeginAnimation(HeightProperty, null);
                 PillBorder.Width = targetWidth;
+                PillBorder.Height = targetHeight;
                 UpdateMarqueeAnimation();
             }
         }
 
         public void TriggerTrackToast()
         {
-            if (_isFullscreenMode || IsIphoneBarActive || !_settings.ShowTrackToasts) return;
+            if (_isFullscreenMode || IsIphoneBarActive || _isIslandNotifActive || _selectedCompactActivity != CompactActivityKind.Media || !_settings.ShowTrackToasts) return;
             _isToastActive = true;
             _trackToastTimer.Stop();
             UpdatePillWidth(true);
@@ -440,9 +472,10 @@ namespace Niobe
             _collapseDebounceTimer.Stop();
             _trackToastTimer.Stop();
             EnsureTopmost();
+            if (_isIslandNotifActive) return;
             if (!_isExpanded && IsIphoneBarActive)
             {
-                PillBorder.BorderBrush = UiBrushes.Get(68, 72, 92);
+                PillBorder.BorderBrush = UiBrushes.Get(_userAccentColor);
             }
             if (!_isExpanded && _settings.ExpandTrigger != "Click")
             {
@@ -461,9 +494,9 @@ namespace Niobe
 
         private void Pill_MouseLeave(object sender, MouseEventArgs e)
         {
-            if (!_isExpanded && IsIphoneBarActive)
+            if (!_isExpanded && IsIphoneBarActive && !_isIslandNotifActive)
             {
-                PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
+                PillBorder.BorderBrush = GetIphoneBarStatusBorderBrush();
             }
             if (!_isPinned && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile)
             {
@@ -480,6 +513,10 @@ namespace Niobe
         public void ExpandNiobe()
         {
             if (_isExpanded) return;
+            if (_isIslandNotifActive)
+            {
+                DismissIslandNotification(refreshCompact: false);
+            }
             _isExpanded = true;
             _trackToastTimer.Stop();
             _isToastActive = false;
@@ -489,14 +526,12 @@ namespace Niobe
 
             bool isWinBar = IsIphoneBarActive;
             double fallbackW = isWinBar ? GetWindowBarWidth() : COMPACT_WIDTH;
-            double fallbackH = isWinBar ? IPHONE_BAR_HEIGHT : COMPACT_HEIGHT;
+            double fallbackH = isWinBar ? IPHONE_BAR_HEIGHT : GetTargetCompactHeight();
             double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : fallbackW;
             double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : fallbackH;
 
             RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
-            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            PillBorder.Background = UiBrushes.Get(theme.PillBg);
-            PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
+            ApplyPillThemeAppearance(isExpanded: true);
             PillBorder.ToolTip = null;
             PillBorder.Cursor = Cursors.Arrow;
 
@@ -585,7 +620,7 @@ namespace Niobe
 
         private void RefreshCompactVisualMode(bool animate)
         {
-            if (_isExpanded || _isHiddenForCapture) return;
+            if (_isExpanded || _isHiddenForCapture || _isIslandNotifActive) return;
 
             if (_isFullscreenMode && _settings.FullscreenMode == "Hide")
             {
@@ -619,14 +654,22 @@ namespace Niobe
                 CompactView.Visibility = Visibility.Collapsed;
             }
 
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var barCorner = new CornerRadius(IPHONE_BAR_HEIGHT / 2.0);
             double targetW = GetWindowBarWidth();
             RootLayoutGrid.Margin = new Thickness(0, 4, 0, 0);
-            PillBorder.Background = UiBrushes.Get(0, 0, 0);
-            PillBorder.CornerRadius = new CornerRadius(IPHONE_BAR_HEIGHT / 2.0);
+            PillBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.PillBg);
+            PillBorder.CornerRadius = barCorner;
             PillBorder.BorderThickness = new Thickness(1.0);
-            PillBorder.BorderBrush = _isRecording ? UiBrushes.Get(255, 69, 58) : UiBrushes.Get(34, 34, 42);
+            PillBorder.BorderBrush = GetIphoneBarStatusBorderBrush();
             PillBorder.Cursor = Cursors.Hand;
             PillBorder.ToolTip = "Niobe · Наведите или Ctrl+Shift+I";
+
+            if (LiquidGlassSheenOverlay != null)
+            {
+                LiquidGlassSheenOverlay.CornerRadius = barCorner;
+                LiquidGlassSheenOverlay.Visibility = theme.IsLiquidGlass ? Visibility.Visible : Visibility.Collapsed;
+            }
 
             if (animate)
             {
@@ -651,11 +694,8 @@ namespace Niobe
 
             RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
 
-            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            PillBorder.Background = UiBrushes.Get(theme.PillBg);
-            PillBorder.CornerRadius = new CornerRadius(Math.Clamp(_settings.CornerRadius, 14.0, 23.0));
+            ApplyPillThemeAppearance(isExpanded: false);
             PillBorder.BorderThickness = new Thickness(1.2);
-            PillBorder.BorderBrush = UiBrushes.Get(theme.PillBorder);
             PillBorder.Cursor = Cursors.Arrow;
             PillBorder.ToolTip = null;
 
@@ -702,22 +742,25 @@ namespace Niobe
                 if (showInd) UpdateCompactIndicator(force: true);
             }
 
+            RefreshCompactActivityUI(animateWidth: false);
+
+            double targetH = GetTargetCompactHeight();
             if (animate)
             {
                 double targetCompact = CalculateCompactWidth();
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetCompact;
-                double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : COMPACT_HEIGHT;
+                double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : targetH;
 
                 var widthAnim = new DoubleAnimation(startWidth, targetCompact, duration) { EasingFunction = FluidEaseOut };
                 widthAnim.Completed += (s, e) => UpdateMarqueeAnimation();
                 PillBorder.BeginAnimation(WidthProperty, widthAnim);
-                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, COMPACT_HEIGHT, duration) { EasingFunction = FluidEaseOut });
+                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, targetH, duration) { EasingFunction = FluidEaseOut });
             }
             else
             {
                 PillBorder.BeginAnimation(WidthProperty, null);
                 PillBorder.BeginAnimation(HeightProperty, null);
-                PillBorder.Height = COMPACT_HEIGHT;
+                PillBorder.Height = targetH;
                 UpdatePillWidth(false);
             }
         }
@@ -733,12 +776,12 @@ namespace Niobe
             {
                 _isFullscreenMode = isFs;
                 _isWindowBarMode = wantBar;
-                if (!_isExpanded)
+                if (!_isExpanded && !_isIslandNotifActive)
                 {
                     RefreshCompactVisualMode(animate: true);
                 }
             }
-            else if (!_isExpanded && !IsIphoneBarActive && Visibility == Visibility.Visible &&
+            else if (!_isExpanded && !IsIphoneBarActive && !_isIslandNotifActive && Visibility == Visibility.Visible &&
                      !string.Equals(_settings.CompactIndicatorMode, "Off", StringComparison.OrdinalIgnoreCase))
             {
                 UpdateCompactIndicator();
@@ -942,9 +985,10 @@ namespace Niobe
                 CompactIndicatorDot.Fill = UiBrushes.Get(dotCol);
                 CompactIndicatorDotGlow.Color = dotCol;
                 CompactIndicatorDotGlow.Opacity = 0.75;
-                CompactIndicatorChip.Background = UiBrushes.Get(18, 20, 26);
-                CompactIndicatorChip.BorderBrush = UiBrushes.Get(38, 42, 56);
-                CompactIndicatorText.Foreground = UiBrushes.Get(226, 226, 238);
+                var themeSys = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+                CompactIndicatorChip.Background = themeSys.IsLight ? UiBrushes.Get(themeSys.TileBg) : UiBrushes.Get(18, 20, 26);
+                CompactIndicatorChip.BorderBrush = themeSys.IsLight ? UiBrushes.Get(themeSys.TileBorder) : UiBrushes.Get(38, 42, 56);
+                CompactIndicatorText.Foreground = themeSys.IsLight ? UiBrushes.Get(themeSys.TextPrimary) : UiBrushes.Get(226, 226, 238);
                 CompactIndicatorText.Text = $"{cpu}%·{ram}%";
                 CompactIndicatorChip.ToolTip = $"Процессор: {cpu}% · Память: {ram}%";
                 return;
@@ -952,17 +996,20 @@ namespace Niobe
 
             // Default: Keyboard layout (RU / EN / etc.)
             string lang = Win32.GetForegroundKeyboardLayoutCode();
-            string kbSig = $"Kb:{lang}:{_userAccentColor}";
+            string kbSig = $"Kb:{lang}:{_userAccentColor}:{_settings.ThemePreset}";
             if (!force && kbSig == _lastIndicatorSignature) return;
             _lastIndicatorSignature = kbSig;
 
+            var themeKb = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
             CompactIndicatorDot.Visibility = Visibility.Collapsed;
             CompactIndicatorIcon.Visibility = Visibility.Visible;
             CompactIndicatorIcon.Foreground = UiBrushes.Get(_userAccentColor);
-            CompactIndicatorChip.Background = UiBrushes.Get(20, 21, 32);
-            CompactIndicatorChip.BorderBrush = UiBrushes.Get(42, 45, 68);
+            CompactIndicatorChip.Background = themeKb.IsLight ? UiBrushes.Get(themeKb.TileBg) : UiBrushes.Get(20, 21, 32);
+            CompactIndicatorChip.BorderBrush = themeKb.IsLight ? UiBrushes.Get(themeKb.TileBorder) : UiBrushes.Get(42, 45, 68);
             CompactIndicatorText.Text = lang;
-            CompactIndicatorText.Foreground = lang == "RU" ? UiBrushes.Get(_userAccentColor) : UiBrushes.Get(232, 232, 244);
+            CompactIndicatorText.Foreground = lang == "RU"
+                ? UiBrushes.Get(_userAccentColor)
+                : (themeKb.IsLight ? UiBrushes.Get(themeKb.TextPrimary) : UiBrushes.Get(232, 232, 244));
             CompactIndicatorChip.ToolTip = $"Раскладка клавиатуры: {lang}";
         }
 

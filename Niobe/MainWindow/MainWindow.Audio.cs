@@ -31,11 +31,12 @@ namespace Niobe
             else
             {
                 tb.Text = volume < 35 ? "\uE993" : (volume < 70 ? "\uE994" : "\uE995");
-                tb.Foreground = UiBrushes.Get(212, 212, 224);
+                var secBrush = (Brush?)Application.Current?.TryFindResource("ThemeTextSecondary") ?? UiBrushes.Get(212, 212, 224);
+                tb.Foreground = secBrush;
                 if (stateLabel != null)
                 {
                     stateLabel.Text = "Звук";
-                    stateLabel.Foreground = UiBrushes.Get(208, 208, 220);
+                    stateLabel.Foreground = secBrush;
                 }
             }
         }
@@ -248,13 +249,23 @@ namespace Niobe
             if (SourcesSessionListContainer == null) return;
             SourcesSessionListContainer.Children.Clear();
 
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var rowBg = UiBrushes.Get(theme.TileBg);
+            var rowBorderBrush = UiBrushes.Get(theme.TileBorder);
+            var innerBgBrush = UiBrushes.Get(theme.InnerBg);
+            var cardBorderBrush = UiBrushes.Get(theme.CardBorder);
+            var textPrimaryBrush = UiBrushes.Get(theme.TextPrimary);
+            var textSecondaryBrush = UiBrushes.Get(theme.TextSecondary);
+            var textMutedBrush = UiBrushes.Get(theme.TextMuted);
+            var accentBrush = UiBrushes.Get(theme.IsLight ? DarkenForLightBg(_userAccentColor) : _userAccentColor);
+
             var sliderStyle = (Style)FindResource("ModernVolumeSliderStyle");
 
             var masterRow = new Border
             {
                 Height = 46,
-                Background = UiBrushes.Get(20, 20, 26),
-                BorderBrush = UiBrushes.Get(36, 36, 48),
+                Background = rowBg,
+                BorderBrush = rowBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10),
                 Padding = new Thickness(10, 0, 10, 0),
@@ -271,8 +282,8 @@ namespace Niobe
             var masterLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var masterIconBorder = new Border
             {
-                Background = UiBrushes.Get(32, 32, 42),
-                BorderBrush = UiBrushes.Get(48, 48, 64),
+                Background = innerBgBrush,
+                BorderBrush = cardBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6),
                 Width = 26,
@@ -282,7 +293,7 @@ namespace Niobe
                 {
                     Text = "\uE995",
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(142, 162, 255),
+                    Foreground = accentBrush,
                     FontSize = 12,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
@@ -294,13 +305,13 @@ namespace Niobe
                 Text = "Общая громкость",
                 FontWeight = FontWeights.Bold,
                 FontSize = 11.5,
-                Foreground = Brushes.White
+                Foreground = textPrimaryBrush
             });
             masterTitleStack.Children.Add(new TextBlock
             {
                 Text = "Системный вывод",
                 FontSize = 9.0,
-                Foreground = UiBrushes.Get(126, 126, 142)
+                Foreground = textMutedBrush
             });
             masterLeft.Children.Add(masterIconBorder);
             masterLeft.Children.Add(masterTitleStack);
@@ -326,7 +337,7 @@ namespace Niobe
                 Text = $"{Math.Round(curMaster)}%",
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 11,
-                Foreground = Brushes.White,
+                Foreground = textPrimaryBrush,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0)
@@ -336,8 +347,8 @@ namespace Niobe
 
             var masterMute = new Border
             {
-                Background = UiBrushes.Get(28, 28, 36),
-                BorderBrush = UiBrushes.Get(42, 42, 54),
+                Background = innerBgBrush,
+                BorderBrush = cardBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Width = 28,
@@ -367,8 +378,8 @@ namespace Niobe
 
             var masterTagPill = new Border
             {
-                Background = UiBrushes.Get(24, 24, 32),
-                BorderBrush = UiBrushes.Get(38, 38, 50),
+                Background = innerBgBrush,
+                BorderBrush = cardBorderBrush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
                 Width = 98,
@@ -380,7 +391,7 @@ namespace Niobe
                     Text = "Система",
                     FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = UiBrushes.Get(138, 138, 158),
+                    Foreground = textMutedBrush,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
@@ -405,7 +416,7 @@ namespace Niobe
                 Text = "АКТИВНЫЕ ПРИЛОЖЕНИЯ",
                 FontSize = 10,
                 FontWeight = FontWeights.Bold,
-                Foreground = UiBrushes.Get(110, 110, 130),
+                Foreground = textMutedBrush,
                 Margin = new Thickness(4, 6, 0, 6)
             });
 
@@ -414,8 +425,8 @@ namespace Niobe
             {
                 var emptyCard = new Border
                 {
-                    Background = UiBrushes.Get(16, 16, 20),
-                    BorderBrush = UiBrushes.Get(26, 26, 34),
+                    Background = rowBg,
+                    BorderBrush = rowBorderBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(10),
                     Padding = new Thickness(16, 20, 16, 20),
@@ -423,7 +434,7 @@ namespace Niobe
                     Child = new TextBlock
                     {
                         Text = "Нет активных приложений, воспроизводящих звук",
-                        Foreground = UiBrushes.Get(110, 110, 126),
+                        Foreground = textMutedBrush,
                         FontSize = 11.5,
                         HorizontalAlignment = HorizontalAlignment.Center
                     }
@@ -434,11 +445,11 @@ namespace Niobe
 
             foreach (var sess in sessions)
             {
-                var rowBorder = new Border
+                var sessRowBorder = new Border
                 {
                     Height = 46,
-                    Background = UiBrushes.Get(18, 18, 24),
-                    BorderBrush = UiBrushes.Get(30, 30, 40),
+                    Background = rowBg,
+                    BorderBrush = rowBorderBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(10),
                     Padding = new Thickness(10, 0, 10, 0),
@@ -478,7 +489,7 @@ namespace Niobe
                     Text = sess.DisplayName,
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 11.5,
-                    Foreground = Brushes.White,
+                    Foreground = textPrimaryBrush,
                     TextTrimming = TextTrimming.CharacterEllipsis,
                     MaxWidth = 132
                 });
@@ -486,7 +497,7 @@ namespace Niobe
                 {
                     Text = sess.ProcessName + ".exe",
                     FontSize = 9.0,
-                    Foreground = UiBrushes.Get(116, 116, 130)
+                    Foreground = textMutedBrush
                 });
                 appLeft.Children.Add(badgeBorder);
                 appLeft.Children.Add(nameStack);
@@ -510,7 +521,7 @@ namespace Niobe
                     Text = $"{Math.Round(sess.Volume)}%",
                     FontWeight = FontWeights.SemiBold,
                     FontSize = 11,
-                    Foreground = UiBrushes.Get(sess.SourceInfo.BrandColor),
+                    Foreground = UiBrushes.Get(theme.IsLight ? DarkenForLightBg(sess.SourceInfo.BrandColor) : sess.SourceInfo.BrandColor),
                     VerticalAlignment = VerticalAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Right,
                     Margin = new Thickness(0, 0, 8, 0)
@@ -520,8 +531,8 @@ namespace Niobe
 
                 var sessMute = new Border
                 {
-                    Background = UiBrushes.Get(26, 26, 34),
-                    BorderBrush = UiBrushes.Get(38, 38, 48),
+                    Background = innerBgBrush,
+                    BorderBrush = cardBorderBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
                     Width = 28,
@@ -552,8 +563,8 @@ namespace Niobe
                 bool isPinned = string.Equals(_pinnedProcessName, sess.ProcessName, StringComparison.OrdinalIgnoreCase);
                 var pinBorder = new Border
                 {
-                    Background = UiBrushes.Get(isPinned ? Color.FromRgb(58, 42, 96) : Color.FromRgb(26, 26, 34)),
-                    BorderBrush = UiBrushes.Get(isPinned ? Color.FromRgb(138, 92, 252) : Color.FromRgb(38, 38, 48)),
+                    Background = isPinned ? UiBrushes.Get(Color.FromArgb(46, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B)) : innerBgBrush,
+                    BorderBrush = isPinned ? UiBrushes.Get(_userAccentColor) : cardBorderBrush,
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
                     Width = 98,
@@ -573,7 +584,7 @@ namespace Niobe
                 {
                     Text = isPinned ? "\uE77A" : "\uE718",
                     FontFamily = UiBrushes.FluentIconFont,
-                    Foreground = UiBrushes.Get(isPinned ? Color.FromRgb(196, 166, 255) : Color.FromRgb(142, 162, 255)),
+                    Foreground = accentBrush,
                     FontSize = 10,
                     Margin = new Thickness(0, 0, 5, 0),
                     VerticalAlignment = VerticalAlignment.Center
@@ -583,7 +594,7 @@ namespace Niobe
                     Text = isPinned ? "Закреплено" : "Закрепить",
                     FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = UiBrushes.Get(isPinned ? Color.FromRgb(196, 166, 255) : Color.FromRgb(200, 200, 214)),
+                    Foreground = isPinned ? accentBrush : textSecondaryBrush,
                     VerticalAlignment = VerticalAlignment.Center
                 });
                 pinBorder.Child = pinStack;
@@ -623,8 +634,8 @@ namespace Niobe
                     }
                 };
 
-                rowBorder.Child = rowGrid;
-                SourcesSessionListContainer.Children.Add(rowBorder);
+                sessRowBorder.Child = rowGrid;
+                SourcesSessionListContainer.Children.Add(sessRowBorder);
             }
         }
 

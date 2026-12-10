@@ -31,6 +31,7 @@ namespace Niobe
         private void TabClipboard_Click(object sender, RoutedEventArgs e) => SwitchTab(1);
         private void TabShelf_Click(object sender, RoutedEventArgs e) => SwitchTab(2);
         private void TabControls_Click(object sender, RoutedEventArgs e) => SwitchTab(3);
+        private void TabTimer_Click(object sender, RoutedEventArgs e) => SwitchTab(4);
 
         private void SwitchTab(int index)
         {
@@ -39,11 +40,13 @@ namespace Niobe
             ClipboardTabView.Visibility = (index == 1) ? Visibility.Visible : Visibility.Collapsed;
             ShelfTabView.Visibility = (index == 2) ? Visibility.Visible : Visibility.Collapsed;
             ControlsTabView.Visibility = (index == 3) ? Visibility.Visible : Visibility.Collapsed;
+            if (TimerTabView != null) TimerTabView.Visibility = (index == 4) ? Visibility.Visible : Visibility.Collapsed;
 
             HighlightTabButton(TabMainBtn, index == 0);
             HighlightTabButton(TabClipboardBtn, index == 1);
             HighlightTabButton(TabShelfBtn, index == 2);
             HighlightTabButton(TabControlsBtn, index == 3);
+            if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, index == 4);
 
             if (index == 1)
             {
@@ -53,11 +56,17 @@ namespace Niobe
                 }
                 _ = _clipboardService.RefreshAsync();
             }
+            else if (index == 4)
+            {
+                RenderTimerPresets();
+                UpdateTimerTabUI();
+            }
         }
 
         private void HighlightTabButton(Button btn, bool isActive)
         {
-            var activeBg = UiBrushes.Get(30, 30, 34);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var activeBg = UiBrushes.Get(theme.NavActiveBg);
             if (btn == TabMainBtn)
             {
                 btn.Background = isActive ? activeBg : Brushes.Transparent;
@@ -66,7 +75,7 @@ namespace Niobe
             else
             {
                 btn.Background = isActive ? activeBg : Brushes.Transparent;
-                btn.Foreground = isActive ? Brushes.White : UiBrushes.Get(184, 184, 198);
+                btn.Foreground = isActive ? UiBrushes.Get(theme.TextPrimary) : UiBrushes.Get(theme.TextSecondary);
             }
         }
 
@@ -306,13 +315,10 @@ namespace Niobe
                     RecordTileIcon.Text = isRecording ? "\uE71A" : "\uE7C8";
                     RecordTileButton.BorderBrush = isRecording
                         ? UiBrushes.Get(255, 69, 58)
-                        : UiBrushes.Get(32, 32, 36);
+                        : (System.Windows.Media.Brush)FindResource("ThemeTileBorder");
                 }
 
-                if (changed && !_isExpanded)
-                {
-                    UpdatePillWidth(true);
-                }
+                OnRecordingStateChangedForActivities(isRecording, elapsed);
             });
         }
 
@@ -478,19 +484,6 @@ namespace Niobe
             catch { }
         }
 
-        private void ActionCleanText_Click(object sender, RoutedEventArgs e)
-        {
-            try
-            {
-                if (Clipboard.ContainsText())
-                {
-                    string raw = Clipboard.GetText();
-                    Clipboard.SetText(raw, TextDataFormat.UnicodeText);
-                }
-            }
-            catch { }
-        }
-
         private async void ActionScreenRecord_Click(object sender, RoutedEventArgs e)
         {
             if (_screenRecorder.IsRecording)
@@ -541,7 +534,23 @@ namespace Niobe
             catch { }
         }
 
-        private void ToggleTheme_Click(object sender, RoutedEventArgs e) => OpenSettingsDialog(0);
+        private void ToggleTheme_Click(object sender, RoutedEventArgs e)
+        {
+            var presets = NiobeSettingsService.ThemePresets;
+            int idx = -1;
+            for (int i = 0; i < presets.Length; i++)
+            {
+                if (string.Equals(presets[i].Key, _settings.ThemePreset, StringComparison.OrdinalIgnoreCase))
+                {
+                    idx = i;
+                    break;
+                }
+            }
+            int nextIdx = (idx + 1) % presets.Length;
+            _settings.ThemePreset = presets[nextIdx].Key;
+            _settingsService.Save();
+            ApplySettingsToUI();
+        }
 
         private void LockPC_Click(object sender, RoutedEventArgs e) => Win32.LockWorkStation();
 
@@ -725,15 +734,16 @@ namespace Niobe
             }
             else
             {
-                VpnButtonGlowRing.Background = UiBrushes.Get(0x16, 0x16, 0x1A);
-                VpnButtonGlowRing.BorderBrush = UiBrushes.Get(0x2A, 0x2A, 0x34);
+                var themeOff = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+                VpnButtonGlowRing.Background = UiBrushes.Get(themeOff.InnerBg);
+                VpnButtonGlowRing.BorderBrush = UiBrushes.Get(themeOff.CardBorder);
                 VpnButtonShadow.Opacity = 0;
                 VpnButtonShadow.BlurRadius = 0;
 
-                VpnIconPath.Stroke = UiBrushes.Get(0x96, 0x96, 0xA4);
-                VpnStatusMiniDot.Fill = UiBrushes.Get(0x55, 0x55, 0x5C);
+                VpnIconPath.Stroke = UiBrushes.Get(themeOff.TextSecondary);
+                VpnStatusMiniDot.Fill = UiBrushes.Get(themeOff.TextMuted);
                 VpnStatusText.Text = "HAPP";
-                VpnStatusText.Foreground = UiBrushes.Get(0x6E, 0x6E, 0x78);
+                VpnStatusText.Foreground = UiBrushes.Get(themeOff.TextMuted);
             }
 
             if (string.Equals(_settings.CompactIndicatorMode, "Vpn", StringComparison.OrdinalIgnoreCase))
@@ -749,12 +759,13 @@ namespace Niobe
 
             VpnServerItemsPanel.Children.Clear();
 
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
             if (servers == null || servers.Count == 0)
             {
                 var emptyPrompt = new Border
                 {
-                    Background = UiBrushes.Get(22, 22, 30),
-                    BorderBrush = UiBrushes.Get(42, 42, 56),
+                    Background = UiBrushes.Get(theme.TileBg),
+                    BorderBrush = UiBrushes.Get(theme.TileBorder),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
                     Padding = new Thickness(8, 10, 8, 10),
@@ -766,7 +777,7 @@ namespace Niobe
                 {
                     Text = "Нет серверов — нажмите, чтобы вставить подписку",
                     FontSize = 9.5,
-                    Foreground = UiBrushes.Get(154, 162, 210),
+                    Foreground = UiBrushes.Get(theme.IsLight ? DarkenForLightBg(_userAccentColor) : _userAccentColor),
                     TextWrapping = TextWrapping.Wrap,
                     TextAlignment = TextAlignment.Center,
                     HorizontalAlignment = HorizontalAlignment.Center
@@ -781,16 +792,17 @@ namespace Niobe
             }
 
             var rowStyle = (Style)FindResource("ModernVpnServerButtonStyle");
-            var selRowBg = UiBrushes.Get(0x1E, 0x1E, 0x26);
-            var greenBrush = UiBrushes.Get(0x30, 0xD1, 0x58);
-            var selBadgeBg = UiBrushes.Get(0x10, 0x24, 0x16);
-            var selBadgeBorder = UiBrushes.Get(0x1C, 0x44, 0x26);
-            var flagBrush = UiBrushes.Get(0x9E, 0xA4, 0xBC);
-            var unselRadio = UiBrushes.Get(0x44, 0x44, 0x4E);
-            var unselName = UiBrushes.Get(0xB0, 0xB0, 0xB8);
-            var unselBadgeBg = UiBrushes.Get(0x18, 0x18, 0x20);
-            var unselBadgeBorder = UiBrushes.Get(0x26, 0x26, 0x32);
-            var unselPing = UiBrushes.Get(0x7E, 0x7E, 0x8A);
+            var greenBrush = UiBrushes.Get(theme.IsLight ? Color.FromRgb(22, 148, 62) : Color.FromRgb(0x30, 0xD1, 0x58));
+            var selRowBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)28, 0x30, 0xD1, 0x58));
+            var selBadgeBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)36 : (byte)48, 0x30, 0xD1, 0x58));
+            var selBadgeBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)96, 0x30, 0xD1, 0x58));
+            var flagBrush = UiBrushes.Get(theme.TextMuted);
+            var unselRadio = UiBrushes.Get(theme.TextMuted);
+            var unselName = UiBrushes.Get(theme.TextSecondary);
+            var selName = UiBrushes.Get(theme.TextPrimary);
+            var unselBadgeBg = UiBrushes.Get(theme.TileBg);
+            var unselBadgeBorder = UiBrushes.Get(theme.TileBorder);
+            var unselPing = UiBrushes.Get(theme.TextMuted);
 
             for (int i = 0; i < servers.Count; i++)
             {
@@ -834,7 +846,7 @@ namespace Niobe
                 {
                     Text = s.Name,
                     ToolTip = string.IsNullOrEmpty(s.Host) ? s.Name : $"{s.Name} ({s.Host}:{s.Port})",
-                    Foreground = selected ? Brushes.White : unselName,
+                    Foreground = selected ? selName : unselName,
                     FontSize = 10,
                     FontWeight = selected ? FontWeights.SemiBold : FontWeights.Medium,
                     TextTrimming = TextTrimming.CharacterEllipsis,

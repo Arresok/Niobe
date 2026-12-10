@@ -98,16 +98,24 @@ namespace Niobe
             }
         }
 
+        private static Color DarkenForLightBg(Color c)
+        {
+            double luma = c.R * 0.299 + c.G * 0.587 + c.B * 0.114;
+            if (luma > 220.0) return Color.FromRgb(54, 60, 82);
+            return Color.FromRgb((byte)Math.Max(0, (int)(c.R * 0.58)), (byte)Math.Max(0, (int)(c.G * 0.58)), (byte)Math.Max(0, (int)(c.B * 0.58)));
+        }
+
         private void RenderClipboardHistory()
         {
             if (ClipboardHistoryListContainer == null) return;
             _clipboardDirty = false;
             ClipboardHistoryListContainer.Children.Clear();
 
-            var cardBg = UiBrushes.Get(22, 22, 26);
-            var cardBorderNormal = UiBrushes.Get(38, 38, 46);
-            var cardBgHover = UiBrushes.Get(30, 30, 38);
-            var cardBorderHover = UiBrushes.Get(54, 54, 68);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var cardBg = UiBrushes.Get(theme.TileBg);
+            var cardBorderNormal = UiBrushes.Get(theme.TileBorder);
+            var cardBgHover = UiBrushes.Get(theme.TileHoverBg);
+            var cardBorderHover = UiBrushes.Get(theme.PillBorder);
 
             var entries = _clipboardService.GetEntriesSnapshot();
             if (entries.Count == 0)
@@ -122,7 +130,7 @@ namespace Niobe
                     Child = new TextBlock
                     {
                         Text = "История буфера пуста — скопируйте текст или изображение",
-                        Foreground = UiBrushes.Get(126, 126, 142),
+                        Foreground = UiBrushes.Get(theme.TextMuted),
                         FontSize = 11.5,
                         HorizontalAlignment = HorizontalAlignment.Center
                     }
@@ -131,18 +139,19 @@ namespace Niobe
                 return;
             }
 
-            var badgeBg = UiBrushes.Get(30, 30, 40);
-            var badgeBorder = UiBrushes.Get(46, 46, 62);
-            var timeFg = UiBrushes.Get(106, 106, 122);
-            var imgTimeFg = UiBrushes.Get(120, 122, 140);
-            var titleFg = UiBrushes.Get(224, 224, 230);
-            var imgTitleFg = UiBrushes.Get(230, 230, 236);
-            var pasteBg = UiBrushes.Get(32, 32, 42);
-            var pasteBorder = UiBrushes.Get(48, 48, 62);
-            var pasteFg = UiBrushes.Get(142, 162, 255);
-            var delBg = UiBrushes.Get(26, 26, 32);
-            var delBorder = UiBrushes.Get(40, 40, 48);
-            var delFg = UiBrushes.Get(176, 176, 192);
+            var badgeBg = UiBrushes.Get(theme.InnerBg);
+            var badgeBorder = UiBrushes.Get(theme.CardBorder);
+            var timeFg = UiBrushes.Get(theme.TextMuted);
+            var imgTimeFg = UiBrushes.Get(theme.TextMuted);
+            var titleFg = UiBrushes.Get(theme.TextPrimary);
+            var imgTitleFg = UiBrushes.Get(theme.TextPrimary);
+            Color accentDisplay = theme.IsLight ? DarkenForLightBg(_userAccentColor) : _userAccentColor;
+            var pasteBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)46, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+            var pasteBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)125, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+            var pasteFg = UiBrushes.Get(accentDisplay);
+            var delBg = UiBrushes.Get(theme.InnerBg);
+            var delBorder = UiBrushes.Get(theme.CardBorder);
+            var delFg = UiBrushes.Get(theme.TextSecondary);
 
             foreach (var entry in entries)
             {
@@ -182,7 +191,7 @@ namespace Niobe
                 string timeLabel = entry.Timestamp.ToLocalTime().ToString("HH:mm");
                 bool isLongText = false;
                 string textGlyph = "\uE8A5";
-                Color textGlyphColor = Color.FromRgb(212, 212, 224);
+                Color textGlyphColor = theme.TextSecondary;
 
                 if (entry.IsImage && entry.ImageBytes != null)
                 {
@@ -208,7 +217,7 @@ namespace Niobe
                             Width = 32,
                             Height = 32,
                             CornerRadius = new CornerRadius(8),
-                            BorderBrush = UiBrushes.Get(48, 48, 60),
+                            BorderBrush = badgeBorder,
                             BorderThickness = new Thickness(1),
                             SnapsToDevicePixels = true,
                             Margin = new Thickness(0, 0, 10, 0),
@@ -270,14 +279,14 @@ namespace Niobe
                 {
                     string trimmed = entry.Text.Trim();
                     string glyph = "\uE8A5";
-                    Color glyphColor = Color.FromRgb(212, 212, 224);
+                    Color glyphColor = theme.TextSecondary;
                     bool isUrlEntry = (trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
                                        trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) &&
                                       Uri.TryCreate(trimmed, UriKind.Absolute, out _);
                     if (isUrlEntry)
                     {
                         glyph = "\uE71B";
-                        glyphColor = Color.FromRgb(142, 162, 255);
+                        glyphColor = accentDisplay;
                     }
                     else if (trimmed.StartsWith("git ", StringComparison.OrdinalIgnoreCase) ||
                              trimmed.StartsWith("cd ", StringComparison.OrdinalIgnoreCase) ||
@@ -286,7 +295,7 @@ namespace Niobe
                              trimmed.Contains(":\\"))
                     {
                         glyph = "\uE943";
-                        glyphColor = Color.FromRgb(48, 209, 88);
+                        glyphColor = theme.IsLight ? Color.FromRgb(20, 136, 56) : Color.FromRgb(48, 209, 88);
                     }
 
                     leftRow.Children.Add(new Border
@@ -371,11 +380,12 @@ namespace Niobe
                                       Uri.TryCreate(trimmedForUrl, UriKind.Absolute, out _);
                     if (isValidUrl && GetCombinedRemoteDevices().Count > 0)
                     {
+                        var greenTextBrush = UiBrushes.Get(theme.IsLight ? Color.FromRgb(20, 125, 56) : Color.FromRgb(126, 224, 152));
                         var phoneUrlPill = new Border
                         {
                             Height = 24,
-                            Background = UiBrushes.Get(20, 34, 28),
-                            BorderBrush = UiBrushes.Get(42, 74, 58),
+                            Background = UiBrushes.Get(theme.IsLight ? Color.FromRgb(220, 246, 228) : Color.FromArgb(40, 48, 209, 88)),
+                            BorderBrush = UiBrushes.Get(theme.IsLight ? Color.FromRgb(130, 205, 152) : Color.FromArgb(105, 48, 209, 88)),
                             BorderThickness = new Thickness(1),
                             CornerRadius = new CornerRadius(8),
                             Padding = new Thickness(8, 0, 8, 0),
@@ -391,7 +401,7 @@ namespace Niobe
                                     {
                                         Text = "\uE8EA",
                                         FontFamily = UiBrushes.FluentIconFont,
-                                        Foreground = UiBrushes.Get(126, 224, 152),
+                                        Foreground = greenTextBrush,
                                         FontSize = 10,
                                         Margin = new Thickness(0, 0, 4, 0),
                                         VerticalAlignment = VerticalAlignment.Center
@@ -399,7 +409,7 @@ namespace Niobe
                                     new TextBlock
                                     {
                                         Text = "На телефон",
-                                        Foreground = UiBrushes.Get(126, 224, 152),
+                                        Foreground = greenTextBrush,
                                         FontSize = 10,
                                         FontWeight = FontWeights.SemiBold,
                                         VerticalAlignment = VerticalAlignment.Center
