@@ -16,23 +16,133 @@ namespace Niobe
     {
         #region Composition Rendering (Wave & Player Shimmer)
 
-        private void OnCompositionRendering(object? sender, EventArgs e)
+        private void UpdateRenderLoopState()
         {
-            if (_waveBars.Length != 14 || Visibility != Visibility.Visible) return;
+            if (_waveBars.Length != 14) return;
 
             bool isPlaying = _mediaService.IsPlaying;
-            bool needWave = !_isExpanded && !IsIphoneBarActive && !_isIslandNotifActive && _selectedCompactActivity == CompactActivityKind.Media && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible;
-            bool needShimmer = _isExpanded && MainTabView.Visibility == Visibility.Visible;
+            bool needWave = isPlaying && !_isExpanded && !IsIphoneBarActive && !_isIslandNotifActive &&
+                            _selectedCompactActivity == CompactActivityKind.Media &&
+                            _settings.ShowCompactWave &&
+                            WaveVisualizerBorder?.Visibility == Visibility.Visible &&
+                            !string.Equals(_settings.WaveStyle ?? "Rainbow", "Off", StringComparison.OrdinalIgnoreCase);
+
+            bool needShimmer = _isExpanded && MainTabView?.Visibility == Visibility.Visible && _settings.AdaptivePlayerGlow;
             bool needRecPulse = _isRecording && (RecordingDot != null || CompactRecDot != null);
-            bool needAccentLerp = Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
+            bool needAccentColor = _settings.AdaptivePlayerGlow ||
+                                   (!_isExpanded && _settings.ShowCompactWave && string.Equals(_settings.WaveStyle, "Cover", StringComparison.OrdinalIgnoreCase));
+            bool needAccentLerp = needAccentColor && (
+                                  Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
                                   Math.Abs(_targetAccentColor.G - _currentAccentG) > 0.3 ||
-                                  Math.Abs(_targetAccentColor.B - _currentAccentB) > 0.3;
+                                  Math.Abs(_targetAccentColor.B - _currentAccentB) > 0.3);
+
+            if (!needWave && WaveVisualizerBorder?.Visibility == Visibility.Visible)
+            {
+                ResetWaveBarsToIdle();
+            }
+
+            if (_isExpanded && MainTabView?.Visibility == Visibility.Visible && !_settings.AdaptivePlayerGlow && !_shimmerStaticApplied)
+            {
+                UpdatePlayerCardShimmer(0, isPlaying);
+            }
+
+            bool shouldRun = Visibility == Visibility.Visible && (needWave || needShimmer || needRecPulse || needAccentLerp);
+
+            if (shouldRun && !_isRenderLoopAttached)
+            {
+                if (!_animStopwatch.IsRunning) _animStopwatch.Start();
+                _lastRenderTime = -1;
+                CompositionTarget.Rendering += OnCompositionRendering;
+                _isRenderLoopAttached = true;
+            }
+            else if (!shouldRun && _isRenderLoopAttached)
+            {
+                CompositionTarget.Rendering -= OnCompositionRendering;
+                _isRenderLoopAttached = false;
+                _animStopwatch.Stop();
+            }
+        }
+
+        private void ResetWaveBarsToIdle()
+        {
+            if (_waveBars.Length != 14) return;
+            string waveStyle = _settings.WaveStyle ?? "Rainbow";
+            bool isOff = string.Equals(waveStyle, "Off", StringComparison.OrdinalIgnoreCase);
+            if (isOff)
+            {
+                if (_waveStaticApplied) return;
+                var offColor = Color.FromRgb(64, 64, 78);
+                for (int i = 0; i < 14; i++)
+                {
+                    _waveBars[i].Height = 3.5;
+                    _waveBrushes[i].Color = offColor;
+                }
+                _waveStaticApplied = true;
+                return;
+            }
+
+            _waveStaticApplied = false;
+            var idleColor = Color.FromArgb(190, _currentAccentColor.R, _currentAccentColor.G, _currentAccentColor.B);
+            for (int i = 0; i < 14; i++)
+            {
+                double restHeight = 3.0 + _waveEnvelopes[i] * 3.5;
+                _currentHeights[i] = restHeight;
+                _waveBars[i].Height = restHeight;
+                if (waveStyle == "Rainbow")
+                {
+                    double phase = i * 0.065;
+                    byte r = (byte)Math.Clamp((0.56 + 0.24 * Math.Cos(2.0 * Math.PI * phase)) * 255.0, 0, 255);
+                    byte g = (byte)Math.Clamp((0.56 + 0.24 * Math.Cos(2.0 * Math.PI * (phase + 0.33))) * 255.0, 0, 255);
+                    byte b = (byte)Math.Clamp((0.56 + 0.24 * Math.Cos(2.0 * Math.PI * (phase + 0.67))) * 255.0, 0, 255);
+                    _waveBrushes[i].Color = Color.FromRgb(r, g, b);
+                }
+                else
+                {
+                    _waveBrushes[i].Color = idleColor;
+                }
+            }
+        }
+
+        private void UpdatePlaybackTimelineTimerState()
+        {
+            bool shouldRun = _isExpanded && _activeTabIndex == 0 && _mediaService.IsPlaying && Visibility == Visibility.Visible;
+            if (shouldRun && !_playbackTimelineTimer.IsEnabled)
+            {
+                _playbackTimelineTimer.Start();
+            }
+            else if (!shouldRun && _playbackTimelineTimer.IsEnabled)
+            {
+                _playbackTimelineTimer.Stop();
+            }
+        }
+
+        private void OnCompositionRendering(object? sender, EventArgs e)
+        {
+            if (_waveBars.Length != 14 || Visibility != Visibility.Visible)
+            {
+                UpdateRenderLoopState();
+                return;
+            }
+
+            bool isPlaying = _mediaService.IsPlaying;
+            bool needWave = isPlaying && !_isExpanded && !IsIphoneBarActive && !_isIslandNotifActive && _selectedCompactActivity == CompactActivityKind.Media && _settings.ShowCompactWave && WaveVisualizerBorder.Visibility == Visibility.Visible && !string.Equals(_settings.WaveStyle ?? "Rainbow", "Off", StringComparison.OrdinalIgnoreCase);
+            bool needShimmer = _isExpanded && MainTabView.Visibility == Visibility.Visible && _settings.AdaptivePlayerGlow;
+            bool needRecPulse = _isRecording && (RecordingDot != null || CompactRecDot != null);
+            bool needAccentColor = _settings.AdaptivePlayerGlow ||
+                                   (!_isExpanded && _settings.ShowCompactWave && string.Equals(_settings.WaveStyle, "Cover", StringComparison.OrdinalIgnoreCase));
+            bool needAccentLerp = needAccentColor && (
+                                  Math.Abs(_targetAccentColor.R - _currentAccentR) > 0.3 ||
+                                  Math.Abs(_targetAccentColor.G - _currentAccentG) > 0.3 ||
+                                  Math.Abs(_targetAccentColor.B - _currentAccentB) > 0.3);
 
             if (!needWave && !needShimmer && !needRecPulse && !needAccentLerp)
+            {
+                UpdateRenderLoopState();
                 return;
+            }
 
             double t = _animStopwatch.Elapsed.TotalSeconds;
-            double minInterval = (isPlaying || needShimmer) ? 0.016 : 0.033;
+            double minInterval = needShimmer ? 0.040 : 0.033;
             if (_lastRenderTime >= 0 && (t - _lastRenderTime) < minInterval)
                 return;
             _lastRenderTime = t;
@@ -139,18 +249,25 @@ namespace Niobe
                 {
                     if (_shimmerStaticApplied) return;
 
-                    PlayerCardBgStop0.Color = theme.InnerBg;
+                    PlayerCardBgBrush.StartPoint = new Point(0, 0);
+                    PlayerCardBgBrush.EndPoint = new Point(1, 1);
+                    PlayerCardBgStop0.Color = theme.CardBg;
                     PlayerCardBgStop1.Color = theme.CardBg;
-                    PlayerCardBgStop2.Color = theme.IsLight ? theme.CardBg : theme.PillBg;
+                    PlayerCardBgStop2.Color = theme.CardBg;
 
-                    PlayerCardBorderStop0.Color = Color.FromArgb(140, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B);
+                    PlayerCardBorderStop0.Color = theme.CardBorder;
                     PlayerCardBorderStop1.Color = theme.CardBorder;
                     if (PlayerCardBorderStop2 != null) PlayerCardBorderStop2.Color = theme.CardBorder;
 
+                    Color staticFill = GetReadableAccent(theme, _userAccentColor);
                     if (PlayerProgressFillBrush != null && PlayerProgressFill.Background == PlayerProgressFillBrush)
                     {
-                        PlayerProgressFillStop0.Color = _userAccentColor;
-                        PlayerProgressFillStop1.Color = _userAccentColor;
+                        PlayerProgressFillStop0.Color = staticFill;
+                        PlayerProgressFillStop1.Color = staticFill;
+                    }
+                    if (FindResource("ThemeSliderTrack") is Brush staticTrackBrush)
+                    {
+                        PlayerProgressTrack.Background = staticTrackBrush;
                     }
                     ExpandedAppSource.Foreground = UiBrushes.Get(theme.TextMuted);
                     _shimmerStaticApplied = true;
@@ -518,9 +635,21 @@ namespace Niobe
                 DismissIslandNotification(refreshCompact: false);
             }
             _isExpanded = true;
+            _idleTrimTimer.Stop();
             _trackToastTimer.Stop();
             _isToastActive = false;
             EnsureTopmost();
+            if (_activeTabIndex == 0)
+            {
+                _mediaService.RefreshTimeline();
+                UpdatePlaybackProgressUI(_mediaService.Position, _mediaService.Duration);
+            }
+            else if (_activeTabIndex == 1 && (_clipboardDirty || ClipboardHistoryListContainer?.Children.Count == 0))
+            {
+                RenderClipboardHistory();
+            }
+            UpdatePlaybackTimelineTimerState();
+            UpdateRenderLoopState();
 
             var duration = TimeSpan.FromMilliseconds(300);
 
@@ -576,7 +705,16 @@ namespace Niobe
             _isExpanded = false;
             _trackToastTimer.Stop();
             _isToastActive = false;
+            UpdatePlaybackTimelineTimerState();
             EnsureTopmost();
+
+            if (ClipboardHistoryListContainer != null && ClipboardHistoryListContainer.Children.Count > 0)
+            {
+                ClipboardHistoryListContainer.Children.Clear();
+                _clipboardDirty = true;
+            }
+            _idleTrimTimer.Stop();
+            _idleTrimTimer.Start();
 
             if (SourcesMixerOverlay != null && SourcesMixerOverlay.Visibility == Visibility.Visible)
             {
@@ -616,6 +754,7 @@ namespace Niobe
             ExpandedView.BeginAnimation(OpacityProperty, fadeOut);
 
             RefreshCompactVisualMode(animate: true);
+            UpdateRenderLoopState();
         }
 
         private void RefreshCompactVisualMode(bool animate)
@@ -625,6 +764,7 @@ namespace Niobe
             if (_isFullscreenMode && _settings.FullscreenMode == "Hide")
             {
                 Visibility = Visibility.Collapsed;
+                UpdateRenderLoopState();
                 return;
             }
 
@@ -686,6 +826,7 @@ namespace Niobe
                 PillBorder.Width = targetW;
                 PillBorder.Height = IPHONE_BAR_HEIGHT;
             }
+            UpdateRenderLoopState();
         }
 
         private void ApplyNormalCompactLayout(bool animate = true)
@@ -763,6 +904,7 @@ namespace Niobe
                 PillBorder.Height = targetH;
                 UpdatePillWidth(false);
             }
+            UpdateRenderLoopState();
         }
 
         private void FullscreenWatchdogTimer_Tick(object? sender, EventArgs e)
@@ -797,7 +939,8 @@ namespace Niobe
                 IntPtr shellWnd = Win32.GetShellWindow();
                 uint myPid = (uint)Environment.ProcessId;
                 bool foundOpenWindow = false;
-                var clsBuf = new StringBuilder(256);
+                var clsBuf = _enumClassBuf;
+                clsBuf.Clear();
 
                 Win32.EnumWindows((hwnd, lParam) =>
                 {
@@ -932,33 +1075,31 @@ namespace Niobe
                     serverName = sel.Name;
                 }
 
-                string sig = $"Vpn:{connected}:{code}:{serverName}";
+                string sig = $"Vpn:{connected}:{code}:{serverName}:{_settings.HappVpnColorMode}:{_userAccentColor}:{_settings.ThemePreset}";
                 if (!force && sig == _lastIndicatorSignature) return;
                 _lastIndicatorSignature = sig;
 
                 CompactIndicatorIcon.Visibility = Visibility.Collapsed;
                 CompactIndicatorDot.Visibility = Visibility.Visible;
 
+                var themeVpn = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
                 if (connected)
                 {
-                    var green = Color.FromRgb(48, 209, 88);
-                    CompactIndicatorDot.Fill = UiBrushes.Get(green);
-                    CompactIndicatorDotGlow.Color = green;
-                    CompactIndicatorDotGlow.Opacity = 0.85;
-                    CompactIndicatorChip.Background = UiBrushes.Get(16, 32, 22);
-                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(34, 72, 48);
-                    CompactIndicatorText.Foreground = UiBrushes.Get(48, 209, 88);
+                    Color vpnCol = GetVpnHighlightColor(themeVpn);
+                    CompactIndicatorDot.Fill = UiBrushes.Get(vpnCol);
+                    CompactIndicatorChip.Background = UiBrushes.Get(Color.FromArgb(themeVpn.IsLight ? (byte)30 : (byte)42, vpnCol.R, vpnCol.G, vpnCol.B));
+                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(Color.FromArgb(themeVpn.IsLight ? (byte)105 : (byte)95, vpnCol.R, vpnCol.G, vpnCol.B));
+                    CompactIndicatorText.Foreground = UiBrushes.Get(vpnCol);
                     CompactIndicatorText.Text = code;
                     CompactIndicatorChip.ToolTip = $"HAPP VPN активен ({serverName})";
                 }
                 else
                 {
-                    var muted = Color.FromRgb(110, 110, 124);
+                    var muted = themeVpn.TextMuted;
                     CompactIndicatorDot.Fill = UiBrushes.Get(muted);
-                    CompactIndicatorDotGlow.Opacity = 0.0;
-                    CompactIndicatorChip.Background = UiBrushes.Get(20, 20, 24);
-                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(40, 40, 52);
-                    CompactIndicatorText.Foreground = UiBrushes.Get(160, 160, 174);
+                    CompactIndicatorChip.Background = UiBrushes.Get(themeVpn.IsLight ? themeVpn.TileBg : Color.FromRgb(20, 20, 24));
+                    CompactIndicatorChip.BorderBrush = UiBrushes.Get(themeVpn.IsLight ? themeVpn.TileBorder : Color.FromRgb(40, 40, 52));
+                    CompactIndicatorText.Foreground = UiBrushes.Get(themeVpn.TextSecondary);
                     CompactIndicatorText.Text = "VPN";
                     CompactIndicatorChip.ToolTip = "HAPP VPN отключён";
                 }
@@ -983,8 +1124,6 @@ namespace Niobe
                     ? Color.FromRgb(255, 69, 58)
                     : (peak >= 60 ? Color.FromRgb(255, 159, 10) : Color.FromRgb(48, 209, 88));
                 CompactIndicatorDot.Fill = UiBrushes.Get(dotCol);
-                CompactIndicatorDotGlow.Color = dotCol;
-                CompactIndicatorDotGlow.Opacity = 0.75;
                 var themeSys = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
                 CompactIndicatorChip.Background = themeSys.IsLight ? UiBrushes.Get(themeSys.TileBg) : UiBrushes.Get(18, 20, 26);
                 CompactIndicatorChip.BorderBrush = themeSys.IsLight ? UiBrushes.Get(themeSys.TileBorder) : UiBrushes.Get(38, 42, 56);
@@ -1152,12 +1291,54 @@ namespace Niobe
             _trackToastTimer.Stop();
             CloseImagePreview();
 
+            if (_isExpanded && !_isPinned)
+            {
+                _isExpanded = false;
+                _isToastActive = false;
+
+                if (SourcesMixerOverlay != null && SourcesMixerOverlay.Visibility == Visibility.Visible)
+                {
+                    SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
+                    SourcesMixerOverlay.Visibility = Visibility.Collapsed;
+                    SourcesMixerOverlay.Opacity = 0.0;
+                }
+                if (SettingsOverlay != null && SettingsOverlay.Visibility == Visibility.Visible)
+                {
+                    SettingsOverlay.BeginAnimation(OpacityProperty, null);
+                    SettingsOverlay.Visibility = Visibility.Collapsed;
+                    SettingsOverlay.Opacity = 0.0;
+                    Win32.SetActivatable(_hWnd, false);
+                }
+                if (ExpandedView != null)
+                {
+                    ExpandedView.BeginAnimation(OpacityProperty, null);
+                    ExpandedView.Visibility = Visibility.Collapsed;
+                    ExpandedView.Opacity = 0;
+                }
+                if (ClipboardHistoryListContainer != null && ClipboardHistoryListContainer.Children.Count > 0)
+                {
+                    ClipboardHistoryListContainer.Children.Clear();
+                    _clipboardDirty = true;
+                }
+                UpdatePlaybackTimelineTimerState();
+                UpdateRenderLoopState();
+            }
+
             if (_hWnd != IntPtr.Zero)
             {
                 Win32.SetWindowDisplayAffinity(_hWnd, Win32.WDA_EXCLUDEFROMCAPTURE);
             }
 
             Visibility = Visibility.Hidden;
+            if (_hWnd != IntPtr.Zero)
+            {
+                Win32.ShowWindow(_hWnd, Win32.SW_HIDE);
+            }
+            try
+            {
+                Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            }
+            catch { }
         }
 
         public void EndHideForScreenCapture(bool collapseIfUnpinned = true)
@@ -1169,18 +1350,26 @@ namespace Niobe
                 Win32.SetWindowDisplayAffinity(_hWnd, Win32.WDA_NONE);
             }
 
+            _isFullscreenMode = CheckIsForegroundFullscreen();
+            _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
+
             bool stayHiddenByTimer = _hideTimer != null && _hideTimer.IsEnabled;
             bool stayHiddenByFullscreen = _isFullscreenMode && _settings.FullscreenMode == "Hide" && !_isExpanded;
 
-            if (!stayHiddenByTimer && !stayHiddenByFullscreen)
+            if (collapseIfUnpinned && _isExpanded && !_isPinned)
+            {
+                CollapseNiobe();
+            }
+            else if (!_isExpanded && !stayHiddenByTimer && !stayHiddenByFullscreen)
+            {
+                Visibility = Visibility.Visible;
+                RefreshCompactVisualMode(animate: false);
+                EnsureTopmost();
+            }
+            else if (_isExpanded && !stayHiddenByTimer)
             {
                 Visibility = Visibility.Visible;
                 EnsureTopmost();
-            }
-
-            if (collapseIfUnpinned && _isExpanded && !_isPinned && !PillBorder.IsMouseOver)
-            {
-                CollapseNiobe();
             }
         }
 

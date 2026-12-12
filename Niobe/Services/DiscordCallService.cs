@@ -32,6 +32,7 @@ namespace Niobe.Services
         private MMDevice? _captureDevice;
         private DateTime _callStartUtc = DateTime.MinValue;
         private int _probeInFlight;
+        private int _lastDiscordPid;
         private bool _enabled = true;
         private bool _disposed;
 
@@ -48,7 +49,7 @@ namespace Niobe.Services
         {
             _pollTimer = new DispatcherTimer
             {
-                Interval = TimeSpan.FromMilliseconds(950)
+                Interval = TimeSpan.FromMilliseconds(1800)
             };
             _pollTimer.Tick += async (s, e) => await PollAsync();
         }
@@ -158,7 +159,9 @@ namespace Niobe.Services
                 IsSpeaking = result.inCall && !result.micMuted && result.speaking;
 
                 // Faster tick only while in active call to keep speaking dot + timer crisp
-                TimeSpan desiredInterval = IsInCall ? TimeSpan.FromMilliseconds(450) : TimeSpan.FromMilliseconds(1100);
+                TimeSpan desiredInterval = IsInCall
+                    ? TimeSpan.FromMilliseconds(700)
+                    : (result.discordRunning ? TimeSpan.FromMilliseconds(1800) : TimeSpan.FromMilliseconds(2500));
                 if (_pollTimer.Interval != desiredInterval)
                 {
                     _pollTimer.Interval = desiredInterval;
@@ -176,9 +179,14 @@ namespace Niobe.Services
             }
         }
 
-        private (bool inCall, bool micMuted, bool speaking) ProbeDiscordCallState()
+        private (bool inCall, bool micMuted, bool speaking, bool discordRunning) ProbeDiscordCallState()
         {
-            bool hasDiscordProc = IsAnyDiscordRunning();
+            bool hasDiscordProc = IsAnyDiscordRunningFast();
+            if (!hasDiscordProc)
+            {
+                return (false, false, false, false);
+            }
+
             bool micMuted = false;
             bool activeCaptureSession = false;
             bool speaking = false;
@@ -198,74 +206,107 @@ namespace Niobe.Services
                     ResetCaptureDevice();
                 }
 
-                if (!hasDiscordProc)
-                {
-                    return (false, micMuted, false);
-                }
-
                 try
                 {
                     _enumerator ??= new MMDeviceEnumerator();
                     var endpoints = _enumerator.EnumerateAudioEndPoints(DataFlow.Capture, DeviceState.Active);
-                    for (int d = 0; d < endpoints.Count; d++)
+                    try
                     {
-                        using var dev = endpoints[d];
-                        try
+                        for (int d = 0; d < endpoints.Count; d++)
                         {
-                            dev.AudioSessionManager.RefreshSessions();
-                            var sessions = dev.AudioSessionManager.Sessions;
-                            for (int i = 0; i < sessions.Count; i++)
+                            using var dev = endpoints[d];
+                            try
                             {
-                                var s = sessions[i];
-                                if (s.State != AudioSessionState.AudioSessionStateActive) continue;
-                                uint pid = s.GetProcessID;
-                                if (pid == 0) continue;
-
-                                string? procName = ProcessHelper.TryGetProcessNameById(pid);
-                                if (IsDiscordProcessName(procName))
+                                dev.AudioSessionManager.RefreshSessions();
+                                var sessions = dev.AudioSessionManager.Sessions;
+                                for (int i = 0; i < sessions.Count; i++)
                                 {
-                                    activeCaptureSession = true;
+                                    var s = sessions[i];
                                     try
                                     {
-                                        float peak = s.AudioMeterInformation.MasterPeakValue;
-                                        if (peak > 0.025f) speaking = true;
-                                    }
-                                    catch { }
+                                        if (s.State != AudioSessionState.AudioSessionStateActive) continue;
+                                        uint pid = s.GetProcessID;
+                                        if (pid == 0) continue;
 
-                                    if (!speaking)
-                                    {
-                                        try
+                                        string? procName = ProcessHelper.TryGetProcessNameById(pid);
+                                        if (IsDiscordProcessName(procName))
                                         {
-                                            float devPeak = dev.AudioMeterInformation.MasterPeakValue;
-                                            if (devPeak > 0.03f) speaking = true;
+                                            activeCaptureSession = true;
+                                            try
+                                            {
+                                                float peak = s.AudioMeterInformation.MasterPeakValue;
+                                                if (peak > 0.025f) speaking = true;
+                                            }
+                                            catch { }
+
+                                            if (!speaking)
+                                            {
+                                                try
+                                                {
+                                                    float devPeak = dev.AudioMeterInformation.MasterPeakValue;
+                                                    if (devPeak > 0.03f) speaking = true;
+                                                }
+                                                catch { }
+                                            }
+                                            break;
                                         }
-                                        catch { }
                                     }
-                                    break;
+                                    finally
+                                    {
+                                        (s as IDisposable)?.Dispose();
+                                    }
                                 }
                             }
+                            catch { }
+                            if (activeCaptureSession) break;
                         }
-                        catch { }
-                        if (activeCaptureSession) break;
+                    }
+                    finally
+                    {
+                        (endpoints as IDisposable)?.Dispose();
                     }
                 }
                 catch { }
             }
 
-            if (!activeCaptureSession && hasDiscordProc)
+            if (!activeCaptureSession)
             {
                 activeCaptureSession = CheckMicrophoneConsentRegistryForDiscord();
             }
 
-            return (activeCaptureSession, micMuted, speaking);
+            return (activeCaptureSession, micMuted, speaking, true);
         }
 
-        private static bool IsAnyDiscordRunning()
+        private bool IsAnyDiscordRunningFast()
         {
+            int cachedPid = _lastDiscordPid;
+            if (cachedPid > 0)
+            {
+                try
+                {
+                    using var cachedProc = Process.GetProcessById(cachedPid);
+                    if (!cachedProc.HasExited && IsDiscordProcessName(cachedProc.ProcessName))
+                        return true;
+                }
+                catch { }
+                _lastDiscordPid = 0;
+            }
+
             for (int i = 0; i < DiscordProcessNames.Length; i++)
             {
-                if (ProcessHelper.HasProcess(DiscordProcessNames[i]))
-                    return true;
+                var procs = Process.GetProcessesByName(DiscordProcessNames[i]);
+                try
+                {
+                    if (procs.Length > 0)
+                    {
+                        _lastDiscordPid = procs[0].Id;
+                        return true;
+                    }
+                }
+                finally
+                {
+                    foreach (var p in procs) p.Dispose();
+                }
             }
             return false;
         }

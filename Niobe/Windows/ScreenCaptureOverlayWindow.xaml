@@ -9,6 +9,8 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
+        WindowStartupLocation="Manual"
+        SizeToContent="Manual"
         Cursor="Cross"
         SnapsToDevicePixels="True"
         UseLayoutRounding="True"
@@ -16,7 +18,8 @@
         MouseLeftButtonDown="Overlay_MouseLeftButtonDown"
         MouseMove="Overlay_MouseMove"
         MouseLeftButtonUp="Overlay_MouseLeftButtonUp"
-        MouseRightButtonUp="Overlay_MouseRightButtonUp">
+        MouseRightButtonUp="Overlay_MouseRightButtonUp"
+        LostMouseCapture="Overlay_LostMouseCapture">
 
     <Window.Resources>
         <Style x:Key="CapToolBtn" TargetType="Button">
@@ -159,6 +162,7 @@
 
             <!-- Floating Niobe Obsidian Toolbar -->
             <Border x:Name="ActionToolbarBorder"
+                    Panel.ZIndex="100"
                     CornerRadius="12"
                     Background="#F4101016"
                     BorderBrush="#2E2E3C"
@@ -168,9 +172,6 @@
                     Cursor="Arrow"
                     MouseLeftButtonDown="Toolbar_MouseLeftButtonDown"
                     MouseLeftButtonUp="Toolbar_MouseLeftButtonUp">
-                <Border.Effect>
-                    <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="4" Opacity="0.75"/>
-                </Border.Effect>
 
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Annotation Tools -->

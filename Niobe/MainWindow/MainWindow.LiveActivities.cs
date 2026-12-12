@@ -280,14 +280,18 @@ namespace Niobe
             {
                 PillBorder.BorderBrush = GetIphoneBarStatusBorderBrush();
             }
+
+            UpdateRenderLoopState();
         }
 
         private void UpdateCompactTimerElements()
         {
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
             bool isPomo = _timerService.Mode == TimerRunMode.Pomodoro;
             Color tint = isPomo
                 ? (_timerService.IsBreak ? Color.FromRgb(48, 209, 88) : Color.FromRgb(255, 100, 130))
                 : Color.FromRgb(255, 159, 10);
+            Color uiTint = AdaptTintForTheme(tint, theme.IsLight);
 
             if (CompactTimerCountdownText != null)
                 CompactTimerCountdownText.Text = TimerService.FormatCountdown(_timerService.Remaining);
@@ -297,22 +301,22 @@ namespace Niobe
                 CompactTimerPhaseTag.Text = isPomo
                     ? (_timerService.IsBreak ? "Перерыв" : $"Фокус #{_timerService.PomodoroCycle}")
                     : "Таймер";
-                CompactTimerPhaseTag.Foreground = UiBrushes.Get(tint);
+                CompactTimerPhaseTag.Foreground = UiBrushes.Get(uiTint);
             }
 
-            if (CompactTimerIcon != null) CompactTimerIcon.Foreground = UiBrushes.Get(tint);
+            if (CompactTimerIcon != null) CompactTimerIcon.Foreground = UiBrushes.Get(uiTint);
 
             if (CompactTimerPhaseBadge != null)
             {
-                CompactTimerPhaseBadge.Background = UiBrushes.Get(Color.FromArgb(46, tint.R, tint.G, tint.B));
-                CompactTimerPhaseBadge.BorderBrush = UiBrushes.Get(Color.FromArgb(115, tint.R, tint.G, tint.B));
+                CompactTimerPhaseBadge.Background = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)46, uiTint.R, uiTint.G, uiTint.B));
+                CompactTimerPhaseBadge.BorderBrush = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)115, uiTint.R, uiTint.G, uiTint.B));
             }
 
             if (CompactTimerProgressBg != null && CompactTimerProgressFill != null)
             {
                 double trackW = CompactTimerProgressBg.ActualWidth > 10 ? CompactTimerProgressBg.ActualWidth : 74.0;
                 CompactTimerProgressFill.Width = Math.Round(trackW * _timerService.Progress, 1);
-                CompactTimerProgressFill.Background = UiBrushes.Get(tint);
+                CompactTimerProgressFill.Background = UiBrushes.Get(uiTint);
             }
 
             if (CompactTimerToggleIcon != null)
@@ -413,6 +417,9 @@ namespace Niobe
 
         #region Timer Tab UI
 
+        private static Color AdaptTintForTheme(Color tint, bool isLight) =>
+            isLight ? DarkenForLightBg(tint) : tint;
+
         private static SolidColorBrush GetContrastForeground(Color bg)
         {
             double luma = bg.R * 0.299 + bg.G * 0.587 + bg.B * 0.114;
@@ -423,25 +430,28 @@ namespace Niobe
         {
             if (TimerMainReadout == null) return;
 
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
             bool isPomo = _timerService.Mode == TimerRunMode.Pomodoro;
             bool isRunning = _timerService.State == TimerState.Running;
-            var accentFg = GetContrastForeground(_userAccentColor);
+            Color btnAccent = GetReadableAccent(theme, _userAccentColor);
+            var accentFg = GetContrastForeground(btnAccent);
 
             Color tint = isPomo
                 ? (_timerService.IsBreak ? Color.FromRgb(48, 209, 88) : Color.FromRgb(255, 100, 130))
                 : Color.FromRgb(255, 159, 10);
+            Color uiTint = AdaptTintForTheme(tint, theme.IsLight);
 
             TimerMainReadout.Text = TimerService.FormatCountdown(_timerService.Remaining);
 
             if (TimerModeCountdownBtn != null && TimerModePomodoroBtn != null)
             {
-                TimerModeCountdownBtn.Background = !isPomo ? UiBrushes.Get(_userAccentColor) : Brushes.Transparent;
-                TimerModePomodoroBtn.Background = isPomo ? UiBrushes.Get(_userAccentColor) : Brushes.Transparent;
+                TimerModeCountdownBtn.Background = !isPomo ? UiBrushes.Get(btnAccent) : Brushes.Transparent;
+                TimerModePomodoroBtn.Background = isPomo ? UiBrushes.Get(btnAccent) : Brushes.Transparent;
 
                 if (TimerModeCountdownLabel != null)
-                    TimerModeCountdownLabel.Foreground = !isPomo ? accentFg : (Brush)FindResource("ThemeTextSecondary");
+                    TimerModeCountdownLabel.Foreground = !isPomo ? accentFg : (Brush)FindResource("ThemeTextPrimary");
                 if (TimerModePomodoroLabel != null)
-                    TimerModePomodoroLabel.Foreground = isPomo ? accentFg : (Brush)FindResource("ThemeTextSecondary");
+                    TimerModePomodoroLabel.Foreground = isPomo ? accentFg : (Brush)FindResource("ThemeTextPrimary");
             }
 
             if (TimerPhaseBadgeText != null)
@@ -449,22 +459,21 @@ namespace Niobe
                 TimerPhaseBadgeText.Text = isPomo
                     ? (_timerService.IsBreak ? $"Перерыв · {_settings.PomodoroBreakMinutes} мин" : $"Цикл #{_timerService.PomodoroCycle} · Фокус")
                     : (_timerService.State == TimerState.Running ? "Отсчёт идёт" : (_timerService.State == TimerState.Paused ? "На паузе" : "Обычный таймер"));
-                TimerPhaseBadgeText.Foreground = UiBrushes.Get(tint);
+                TimerPhaseBadgeText.Foreground = UiBrushes.Get(uiTint);
             }
 
             if (TimerTabProgressFill != null)
             {
                 double trackW = TimerTabProgressBg != null && TimerTabProgressBg.Width > 0 ? TimerTabProgressBg.Width : 380.0;
                 TimerTabProgressFill.Width = Math.Round(trackW * _timerService.Progress, 1);
-                TimerTabProgressFill.Background = UiBrushes.Get(tint);
+                TimerTabProgressFill.Background = UiBrushes.Get(uiTint);
             }
 
             if (TimerStartPauseBtn != null)
             {
-                TimerStartPauseBtn.Background = UiBrushes.Get(_userAccentColor);
-                double luma = _userAccentColor.R * 0.299 + _userAccentColor.G * 0.587 + _userAccentColor.B * 0.114;
-                TimerStartPauseBtn.BorderThickness = new Thickness(luma > 200.0 ? 1.0 : 0.0);
-                TimerStartPauseBtn.BorderBrush = luma > 200.0 ? (Brush)FindResource("ThemeCardBorder") : Brushes.Transparent;
+                TimerStartPauseBtn.Background = UiBrushes.Get(btnAccent);
+                TimerStartPauseBtn.BorderThickness = new Thickness(1.0);
+                TimerStartPauseBtn.BorderBrush = (Brush)FindResource("ThemeTileBorder");
             }
             if (TimerStartPauseIcon != null)
             {
@@ -484,8 +493,8 @@ namespace Niobe
             {
                 TimerSoundToggleIcon.Text = _settings.TimerSoundEnabled ? "\uE767" : "\uE74F";
                 TimerSoundToggleIcon.Foreground = _settings.TimerSoundEnabled
-                    ? UiBrushes.Get(_userAccentColor)
-                    : (Brush)FindResource("ThemeTextMuted");
+                    ? UiBrushes.Get(btnAccent)
+                    : (Brush)FindResource("ThemeTextSecondary");
             }
 
             if (CompactTimerPanel != null && CompactTimerPanel.Visibility == Visibility.Visible)
@@ -549,11 +558,13 @@ namespace Niobe
 
         private Border CreateTimerPresetChip(string label, bool selected)
         {
-            var accent = UiBrushes.Get(_userAccentColor);
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            Color chipAccent = GetReadableAccent(theme, _userAccentColor);
+            var accent = UiBrushes.Get(chipAccent);
             return new Border
             {
                 Background = selected
-                    ? UiBrushes.Get(Color.FromArgb(44, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B))
+                    ? UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)36 : (byte)48, chipAccent.R, chipAccent.G, chipAccent.B))
                     : (Brush)FindResource("ThemeTileBg"),
                 BorderBrush = selected ? accent : (Brush)FindResource("ThemeTileBorder"),
                 BorderThickness = new Thickness(1),
@@ -566,7 +577,7 @@ namespace Niobe
                     Text = label,
                     FontSize = 10.5,
                     FontWeight = selected ? FontWeights.Bold : FontWeights.SemiBold,
-                    Foreground = selected ? accent : (Brush)FindResource("ThemeTextSecondary")
+                    Foreground = selected ? accent : (Brush)FindResource("ThemeTextPrimary")
                 }
             };
         }
@@ -658,7 +669,7 @@ namespace Niobe
 
         private void ShowIslandNotificationBanner(LocalWindowsNotification notif, string? actionLabel, Action? customAction)
         {
-            if (_isExpanded || _isHiddenForCapture || PillBorder == null || IslandNotifView == null) return;
+            if (_isExpanded || _isHiddenForCapture || _isCaptureInProgress || PillBorder == null || IslandNotifView == null) return;
             if (_hideTimer != null && _hideTimer.IsEnabled) return;
 
             _currentIslandNotif = notif;
@@ -775,6 +786,8 @@ namespace Niobe
             _islandNotifTimer.Stop();
             _islandNotifTimer.Interval = TimeSpan.FromSeconds(5.5);
             _islandNotifTimer.Start();
+            UpdateRenderLoopState();
+            UpdatePlaybackTimelineTimerState();
         }
 
         private void DismissIslandNotification(bool refreshCompact = true)
@@ -796,6 +809,8 @@ namespace Niobe
             {
                 RefreshCompactVisualMode(animate: true);
             }
+            UpdateRenderLoopState();
+            UpdatePlaybackTimelineTimerState();
         }
 
         private void IslandNotif_Click(object sender, MouseButtonEventArgs e)

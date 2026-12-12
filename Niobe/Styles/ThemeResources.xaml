@@ -30,4 +30,16 @@
     <SolidColorBrush x:Key="ThemeScrollThumbHover" Color="#4A4A5E"/>
     <SolidColorBrush x:Key="ThemeInputBg" Color="#14141A"/>
     <SolidColorBrush x:Key="ThemeInputBorder" Color="#2A2A36"/>
+    <SolidColorBrush x:Key="ThemePlayBtnBg" Color="#F4F5FA"/>
+    <SolidColorBrush x:Key="ThemePlayBtnHoverBg" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ThemePlayBtnPressedBg" Color="#D8DCE6"/>
+    <SolidColorBrush x:Key="ThemePlayBtnBorder" Color="#44000000"/>
+    <SolidColorBrush x:Key="ThemePlayBtnFg" Color="#101218"/>
+    <SolidColorBrush x:Key="ThemePlayerSkipBg" Color="#96101218"/>
+    <SolidColorBrush x:Key="ThemePlayerSkipHoverBg" Color="#CA222532"/>
+    <SolidColorBrush x:Key="ThemePlayerSkipPressedBg" Color="#E82D3140"/>
+    <SolidColorBrush x:Key="ThemePlayerSkipBorder" Color="#4CFFFFFF"/>
+    <SolidColorBrush x:Key="ThemePlayerSkipFg" Color="#F4F4FA"/>
+    <SolidColorBrush x:Key="ThemePlayerKnobFill" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="ThemeAccentText" Color="#8EA2FF"/>
 </ResourceDictionary>

@@ -14,6 +14,8 @@ namespace Niobe.Native
         public const int DWMWA_CLOAKED = 14;
 
         public const int WM_MOUSEACTIVATE = 0x0021;
+        public const int WM_GETMINMAXINFO = 0x0024;
+        public const int WM_DPICHANGED = 0x02E0;
         public const int MA_NOACTIVATE = 3;
         public const int MA_NOACTIVATEANDEAT = 4;
 
@@ -24,12 +26,19 @@ namespace Niobe.Native
         public const uint MOD_WIN = 0x0008;
         public const uint MOD_NOREPEAT = 0x4000;
         public const uint VK_I = 0x49;
+        public const int VK_LBUTTON = 0x01;
         public const int VK_RBUTTON = 0x02;
         public const int VK_LWIN = 0x5B;
         public const int VK_RWIN = 0x5C;
         public const int VK_SHIFT = 0x10;
         public const int VK_CONTROL = 0x11;
         public const int VK_MENU = 0x12;
+        public const int VK_LSHIFT = 0xA0;
+        public const int VK_RSHIFT = 0xA1;
+        public const int VK_LCONTROL = 0xA2;
+        public const int VK_RCONTROL = 0xA3;
+        public const int VK_LMENU = 0xA4;
+        public const int VK_RMENU = 0xA5;
         public const int VK_S = 0x53;
         public const byte VK_T = 0x54;
         public const byte VK_C = 0x43;
@@ -105,6 +114,28 @@ namespace Niobe.Native
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool DeleteObject(IntPtr hObject);
 
+        [DllImport("kernel32.dll")]
+        public static extern IntPtr GetCurrentProcess();
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr dwMinimumWorkingSetSize, IntPtr dwMaximumWorkingSetSize);
+
+        /// <summary>
+        /// Proactively trims unused private/mapped pages from the process working set when idle.
+        /// </summary>
+        public static void TrimWorkingSet()
+        {
+            try
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+                SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1));
+            }
+            catch { }
+        }
+
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
         public static extern bool AddClipboardFormatListener(IntPtr hwnd);
@@ -148,6 +179,7 @@ namespace Niobe.Native
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
         public const uint SWP_HIDEWINDOW = 0x0080;
+        public const uint SWP_NOOWNERZORDER = 0x0200;
 
         public const uint WDA_NONE = 0x00000000;
         public const uint WDA_MONITOR = 0x00000001;
@@ -269,6 +301,46 @@ namespace Niobe.Native
             return list;
         }
 
+        public static RECT GetVirtualScreenBounds()
+        {
+            int left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            int top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            int right = left + GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            int bottom = top + GetSystemMetrics(SM_CYVIRTUALSCREEN);
+
+            var monitors = GetMonitors();
+            if (monitors.Count > 0)
+            {
+                if (right <= left || bottom <= top)
+                {
+                    left = monitors[0].Bounds.Left;
+                    top = monitors[0].Bounds.Top;
+                    right = monitors[0].Bounds.Right;
+                    bottom = monitors[0].Bounds.Bottom;
+                }
+
+                for (int i = 0; i < monitors.Count; i++)
+                {
+                    var b = monitors[i].Bounds;
+                    if (b.Left < left) left = b.Left;
+                    if (b.Top < top) top = b.Top;
+                    if (b.Right > right) right = b.Right;
+                    if (b.Bottom > bottom) bottom = b.Bottom;
+                }
+            }
+
+            if (right <= left) right = left + 1;
+            if (bottom <= top) bottom = top + 1;
+
+            return new RECT
+            {
+                Left = left,
+                Top = top,
+                Right = right,
+                Bottom = bottom
+            };
+        }
+
         [DllImport("user32.dll")]
         public static extern IntPtr GetDesktopWindow();
 
@@ -324,6 +396,16 @@ namespace Niobe.Native
         {
             public int X;
             public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MINMAXINFO
+        {
+            public POINT ptReserved;
+            public POINT ptMaxSize;
+            public POINT ptMaxPosition;
+            public POINT ptMinTrackSize;
+            public POINT ptMaxTrackSize;
         }
 
         [DllImport("user32.dll")]

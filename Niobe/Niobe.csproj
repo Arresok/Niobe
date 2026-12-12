@@ -16,11 +16,17 @@
     <FileVersion>$(NiobeVersion).0</FileVersion>
     <InformationalVersion>$(NiobeVersion)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Niobe.Sync.Protocol\Niobe.Sync.Protocol.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="9" />
+    <RuntimeHostConfigurationOption Include="System.GC.Server" Value="false" />
   </ItemGroup>
 
   <ItemGroup>

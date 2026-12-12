@@ -88,9 +88,6 @@
             BorderThickness="1.2"
             SnapsToDevicePixels="True"
             Margin="10">
-        <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="36" ShadowDepth="6" Opacity="0.85"/>
-        </Border.Effect>
 
         <Grid Margin="18,16,18,16">
             <Grid.RowDefinitions>
@@ -198,9 +195,6 @@
                         BorderThickness="1"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center">
-                    <Border.Effect>
-                        <DropShadowEffect Color="#000000" BlurRadius="20" ShadowDepth="4" Opacity="0.5"/>
-                    </Border.Effect>
                     <Image x:Name="QrPreviewImage" Margin="10" Stretch="Uniform" RenderOptions.BitmapScalingMode="NearestNeighbor"/>
                 </Border>
 

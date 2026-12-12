@@ -44,6 +44,7 @@ namespace Niobe.Services
 
         // Modules, Clipboard & System
         public bool ShowHappVpn { get; set; } = true;
+        public string HappVpnColorMode { get; set; } = "Accent";
         public string HappExePath { get; set; } = "";
         public string HappSubscriptionUrl { get; set; } = "";
         public List<HappServerConfig> HappServers { get; set; } = new();
@@ -428,15 +429,34 @@ namespace Niobe.Services
             Color textMuted = isLight ? Color.FromRgb(112, 116, 136) : Color.FromRgb(136, 136, 152);
 
             Color tileBg = isLight
-                ? Color.FromArgb(235, Math.Min((byte)255, (byte)(cardBase.R - 6)), Math.Min((byte)255, (byte)(cardBase.G - 6)), Math.Min((byte)255, (byte)(cardBase.B - 4)))
-                : (isLiquidGlass ? Color.FromArgb(148, 30, 42, 64) : innerBg);
-            Color tileBorder = cardBorder;
+                ? Color.FromArgb(248,
+                    (byte)Math.Round(cardBase.R + (innerBase.R - cardBase.R) * 0.28),
+                    (byte)Math.Round(cardBase.G + (innerBase.G - cardBase.G) * 0.28),
+                    (byte)Math.Round(cardBase.B + (innerBase.B - cardBase.B) * 0.28))
+                : (isLiquidGlass
+                    ? Color.FromArgb(164, 30, 42, 64)
+                    : (preset == "OledBlack" ? Color.FromArgb(cardAlpha, 14, 14, 18) : innerBg));
+            Color tileBorder = isLight
+                ? Color.FromArgb((byte)Math.Clamp((int)Math.Round(30 + borderBrightness * 48), 28, 84), 28, 32, 48)
+                : (isLiquidGlass
+                    ? cardBorder
+                    : Color.FromRgb(
+                        (byte)Math.Max(30, (int)cardBorder.R + 6),
+                        (byte)Math.Max(30, (int)cardBorder.G + 6),
+                        (byte)Math.Max(34, (int)cardBorder.B + 8)));
             Color tileHoverBg = isLight
-                ? Color.FromArgb(255, (byte)Math.Max(0, innerBase.R - 8), (byte)Math.Max(0, innerBase.G - 8), (byte)Math.Max(0, innerBase.B - 6))
-                : (isLiquidGlass ? Color.FromArgb(182, 46, 64, 96) : Color.FromRgb((byte)Math.Min(255, innerBase.R + 12), (byte)Math.Min(255, innerBase.G + 12), (byte)Math.Min(255, innerBase.B + 14)));
+                ? Color.FromArgb(255,
+                    (byte)Math.Round(cardBase.R + (innerBase.R - cardBase.R) * 0.70),
+                    (byte)Math.Round(cardBase.G + (innerBase.G - cardBase.G) * 0.70),
+                    (byte)Math.Round(cardBase.B + (innerBase.B - cardBase.B) * 0.70))
+                : (isLiquidGlass
+                    ? Color.FromArgb(196, 46, 64, 96)
+                    : (preset == "OledBlack"
+                        ? Color.FromRgb(26, 26, 33)
+                        : Color.FromRgb((byte)Math.Min(255, innerBase.R + 12), (byte)Math.Min(255, innerBase.G + 12), (byte)Math.Min(255, innerBase.B + 14))));
             Color navActiveBg = isLight
-                ? Color.FromArgb(28, 20, 24, 38)
-                : (isLiquidGlass ? Color.FromArgb(44, 255, 255, 255) : Color.FromRgb(30, 30, 36));
+                ? Color.FromArgb(40, 20, 24, 38)
+                : (isLiquidGlass ? Color.FromArgb(52, 255, 255, 255) : Color.FromRgb(34, 34, 42));
 
             return new ThemePalette(
                 pillBg,
@@ -553,6 +573,9 @@ namespace Niobe.Services
                 .ToList();
             s.HappExePath = (s.HappExePath ?? "").Trim();
             s.HappSubscriptionUrl = (s.HappSubscriptionUrl ?? "").Trim();
+            s.HappVpnColorMode = string.Equals(s.HappVpnColorMode, "Green", StringComparison.OrdinalIgnoreCase)
+                ? "Green"
+                : "Accent";
             s.SyncDeviceId = string.IsNullOrWhiteSpace(s.SyncDeviceId) ? Guid.NewGuid().ToString("N") : s.SyncDeviceId.Trim();
             s.SyncDeviceName = string.IsNullOrWhiteSpace(s.SyncDeviceName) ? Environment.MachineName : s.SyncDeviceName.Trim();
             s.SyncServerUrl = (s.SyncServerUrl ?? "").Trim().TrimEnd('/');

@@ -81,6 +81,23 @@ namespace Niobe
             }
         }
 
+        private static Color GetReadableAccent(ThemePalette theme, Color accent)
+        {
+            double luma = accent.R * 0.299 + accent.G * 0.587 + accent.B * 0.114;
+            if (theme.IsLight)
+            {
+                return luma > 135.0 ? DarkenForLightBg(accent) : accent;
+            }
+            if (luma < 85.0)
+            {
+                return Color.FromRgb(
+                    (byte)Math.Min(255, accent.R + 75),
+                    (byte)Math.Min(255, accent.G + 75),
+                    (byte)Math.Min(255, accent.B + 85));
+            }
+            return accent;
+        }
+
         private static void SetDynamicThemeBrush(string key, Color color)
         {
             var res = Application.Current?.Resources;
@@ -119,7 +136,56 @@ namespace Niobe
             SetDynamicThemeBrush("ThemeScrollThumb", theme.IsLight ? Color.FromArgb(80, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(95, 210, 228, 255) : Color.FromRgb(46, 46, 58)));
             SetDynamicThemeBrush("ThemeScrollThumbHover", theme.IsLight ? Color.FromArgb(130, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(145, 210, 228, 255) : Color.FromRgb(74, 74, 94)));
             SetDynamicThemeBrush("ThemeInputBg", theme.IsLight ? theme.CardBg : (theme.IsLiquidGlass ? theme.InnerBg : Color.FromRgb(20, 20, 26)));
-            SetDynamicThemeBrush("ThemeInputBorder", theme.CardBorder);
+            SetDynamicThemeBrush("ThemeInputBorder", theme.IsLight ? theme.TileBorder : theme.CardBorder);
+
+            Color readableAccent = GetReadableAccent(theme, _userAccentColor);
+            SetDynamicThemeBrush("ThemeAccentText", readableAccent);
+
+            if (theme.IsLight)
+            {
+                SetDynamicThemeBrush("ThemePlayBtnBg", Color.FromRgb(22, 24, 34));
+                SetDynamicThemeBrush("ThemePlayBtnHoverBg", Color.FromRgb(36, 40, 56));
+                SetDynamicThemeBrush("ThemePlayBtnPressedBg", Color.FromRgb(14, 16, 23));
+                SetDynamicThemeBrush("ThemePlayBtnBorder", Color.FromArgb(80, 0, 0, 0));
+                SetDynamicThemeBrush("ThemePlayBtnFg", Colors.White);
+
+                SetDynamicThemeBrush("ThemePlayerSkipBg", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipHoverBg", Color.FromArgb(26, 20, 24, 38));
+                SetDynamicThemeBrush("ThemePlayerSkipPressedBg", Color.FromArgb(46, 20, 24, 38));
+                SetDynamicThemeBrush("ThemePlayerSkipBorder", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipFg", Color.FromRgb(22, 24, 36));
+                SetDynamicThemeBrush("ThemePlayerKnobFill", readableAccent);
+            }
+            else if (theme.IsLiquidGlass)
+            {
+                SetDynamicThemeBrush("ThemePlayBtnBg", Color.FromArgb(245, 255, 255, 255));
+                SetDynamicThemeBrush("ThemePlayBtnHoverBg", Colors.White);
+                SetDynamicThemeBrush("ThemePlayBtnPressedBg", Color.FromRgb(218, 230, 248));
+                SetDynamicThemeBrush("ThemePlayBtnBorder", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayBtnFg", Color.FromRgb(17, 21, 34));
+
+                SetDynamicThemeBrush("ThemePlayerSkipBg", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipHoverBg", Color.FromArgb(42, 255, 255, 255));
+                SetDynamicThemeBrush("ThemePlayerSkipPressedBg", Color.FromArgb(68, 255, 255, 255));
+                SetDynamicThemeBrush("ThemePlayerSkipBorder", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipFg", Color.FromRgb(246, 248, 255));
+                SetDynamicThemeBrush("ThemePlayerKnobFill", Colors.White);
+            }
+            else
+            {
+                SetDynamicThemeBrush("ThemePlayBtnBg", Color.FromRgb(244, 245, 250));
+                SetDynamicThemeBrush("ThemePlayBtnHoverBg", Colors.White);
+                SetDynamicThemeBrush("ThemePlayBtnPressedBg", Color.FromRgb(214, 218, 230));
+                SetDynamicThemeBrush("ThemePlayBtnBorder", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayBtnFg", Color.FromRgb(16, 18, 24));
+
+                SetDynamicThemeBrush("ThemePlayerSkipBg", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipHoverBg", Color.FromArgb(30, 255, 255, 255));
+                SetDynamicThemeBrush("ThemePlayerSkipPressedBg", Color.FromArgb(52, 255, 255, 255));
+                SetDynamicThemeBrush("ThemePlayerSkipBorder", Colors.Transparent);
+                SetDynamicThemeBrush("ThemePlayerSkipFg", Color.FromRgb(244, 244, 250));
+                SetDynamicThemeBrush("ThemePlayerKnobFill", Colors.White);
+            }
 
             if (IslandScaleTransform != null)
             {
@@ -189,19 +255,18 @@ namespace Niobe
                 ControlsThemeSubtitle.Text = theme.DisplayName;
             }
 
-            var accentBrush = UiBrushes.Get(_userAccentColor);
+            var accentTextBrush = UiBrushes.Get(readableAccent);
             if (CompactTag != null)
             {
-                CompactTag.Foreground = accentBrush;
+                CompactTag.Foreground = accentTextBrush;
             }
-            if (PinButton != null && _isPinned)
+            if (PinButton != null)
             {
-                PinButton.Foreground = accentBrush;
+                PinButton.Foreground = _isPinned ? accentTextBrush : (Brush)FindResource("ThemeNavBtnFg");
             }
-            if (!_settings.AdaptivePlayerGlow)
-            {
-                UpdatePlayerCardShimmer(0, _mediaService.IsPlaying);
-            }
+            _shimmerStaticApplied = false;
+            ApplyPlayerPalette(_targetAccentColor, animate: false);
+            UpdatePlayerCardShimmer(_animStopwatch.Elapsed.TotalSeconds, _mediaService.IsPlaying);
 
             HighlightTabButton(TabMainBtn, _activeTabIndex == 0);
             HighlightTabButton(TabClipboardBtn, _activeTabIndex == 1);
@@ -231,6 +296,7 @@ namespace Niobe
             _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
             _discordCallService.SetEnabled(_settings.ShowDiscordCallIsland);
             _winNotifService.SetEnabled(_settings.ShowWindowsNotificationsInIsland);
+            RenderTimerPresets();
             UpdateTimerTabUI();
             UpdateDiscordUI();
             RefreshCompactActivityUI(animateWidth: false);
@@ -267,6 +333,8 @@ namespace Niobe
             }
 
             PositionWindowOnSelectedMonitor();
+            UpdateRenderLoopState();
+            UpdatePlaybackTimelineTimerState();
         }
 
         private void SettingsButton_Click(object sender, RoutedEventArgs e)
@@ -395,6 +463,13 @@ namespace Niobe
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("АКЦЕНТНЫЙ ЦВЕТ"));
                     SettingsContentContainer.Children.Add(CreateAccentSwatchGrid());
 
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОФОРМЛЕНИЕ ПЛЕЕРА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Градиент плеера от обложки",
+                        "Окрашивать фон и рамку плеера в цвета обложки (выкл. — чистый стиль темы)",
+                        _settings.AdaptivePlayerGlow,
+                        val => { _settings.AdaptivePlayerGlow = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ГЕОМЕТРИЯ И ПРОЗРАЧНОСТЬ"));
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Масштаб острова",
@@ -500,8 +575,8 @@ namespace Niobe
                         val => { _settings.WaveStyle = val; _waveStaticApplied = false; _settingsService.Save(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Живая подсветка плеера",
-                        "Переливающийся градиент карточки под цвета обложки",
+                        "Градиент плеера от обложки",
+                        "Окрашивать фон и рамку плеера в цвета обложки (выкл. — чистый стиль темы)",
                         _settings.AdaptivePlayerGlow,
                         val => { _settings.AdaptivePlayerGlow = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     break;
@@ -861,6 +936,23 @@ namespace Niobe
                     break;
 
                 case 6: // HAPP VPN
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОФОРМЛЕНИЕ VPN"));
+                    SettingsContentContainer.Children.Add(CreateSettingsDropdownRow(
+                        "Цвет интерфейса VPN",
+                        "Подсветка кнопки подключения и выбранного сервера",
+                        new[]
+                        {
+                            ("Акцентный цвет", "Accent"),
+                            ("Стандартный зелёный", "Green")
+                        },
+                        _settings.HappVpnColorMode,
+                        val =>
+                        {
+                            _settings.HappVpnColorMode = val;
+                            _settingsService.Save();
+                            ApplySettingsToUI();
+                        }));
+
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("КЛИЕНТ HAPP"));
                     SettingsContentContainer.Children.Add(CreateHappClientStatusCard());
 
@@ -2205,9 +2297,9 @@ namespace Niobe
                 Text = currentFolder,
                 ToolTip = currentFolder,
                 FontSize = 9.5,
-                Foreground = UiBrushes.Get(126, 126, 142),
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
+            pathBlock.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
             textStack.Children.Add(pathBlock);
             Grid.SetColumn(textStack, 0);
             grid.Children.Add(textStack);
@@ -2220,20 +2312,21 @@ namespace Niobe
                 CornerRadius = new CornerRadius(7),
                 Padding = new Thickness(8, 0, 8, 0),
                 Margin = new Thickness(0, 0, 5, 0),
-                Background = UiBrushes.Get(32, 32, 42),
-                BorderBrush = UiBrushes.Get(48, 48, 62),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
-                ToolTip = "Выбрать другую папку",
-                Child = new TextBlock
-                {
-                    Text = "Обзор",
-                    FontSize = 10,
-                    FontWeight = FontWeights.SemiBold,
-                    Foreground = UiBrushes.Get(142, 162, 255),
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                ToolTip = "Выбрать другую папку"
             };
+            browseBtn.SetResourceReference(Border.BackgroundProperty, "ThemeTileBg");
+            browseBtn.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
+            var browseLbl = new TextBlock
+            {
+                Text = "Обзор",
+                FontSize = 10,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            browseLbl.SetResourceReference(TextBlock.ForegroundProperty, "ThemeAccentText");
+            browseBtn.Child = browseLbl;
             browseBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -2274,21 +2367,22 @@ namespace Niobe
                 Width = 26,
                 Height = 24,
                 CornerRadius = new CornerRadius(7),
-                Background = UiBrushes.Get(26, 26, 34),
-                BorderBrush = UiBrushes.Get(42, 42, 54),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
-                ToolTip = "Открыть папку в Проводнике",
-                Child = new TextBlock
-                {
-                    Text = "\uE838",
-                    FontFamily = UiBrushes.FluentIconFont,
-                    FontSize = 10.5,
-                    Foreground = UiBrushes.Get(200, 200, 214),
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center
-                }
+                ToolTip = "Открыть папку в Проводнике"
             };
+            openBtn.SetResourceReference(Border.BackgroundProperty, "ThemeTileBg");
+            openBtn.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
+            var openIcon = new TextBlock
+            {
+                Text = "\uE838",
+                FontFamily = UiBrushes.FluentIconFont,
+                FontSize = 10.5,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            openIcon.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            openBtn.Child = openIcon;
             openBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -3149,6 +3243,8 @@ namespace Niobe
                 Height = 16,
                 CornerRadius = new CornerRadius(8),
                 Background = Brushes.White,
+                BorderBrush = UiBrushes.Get(Color.FromArgb(60, 0, 0, 0)),
+                BorderThickness = new Thickness(0.8),
                 VerticalAlignment = VerticalAlignment.Center
             };
             track.Child = knob;
@@ -3166,7 +3262,7 @@ namespace Niobe
                 else
                 {
                     track.SetResourceReference(Border.BackgroundProperty, "ThemeInnerBg");
-                    track.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
+                    track.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
                 }
                 knob.HorizontalAlignment = state ? HorizontalAlignment.Right : HorizontalAlignment.Left;
                 knob.Margin = state ? new Thickness(0, 0, 2, 0) : new Thickness(2, 0, 0, 0);
@@ -3240,9 +3336,9 @@ namespace Niobe
                 Text = formatter(current),
                 FontSize = 11,
                 FontWeight = FontWeights.Bold,
-                Foreground = UiBrushes.Get(_userAccentColor),
                 VerticalAlignment = VerticalAlignment.Center
             };
+            valueBadge.SetResourceReference(TextBlock.ForegroundProperty, "ThemeAccentText");
             Grid.SetColumn(valueBadge, 1);
             topGrid.Children.Add(valueBadge);
             outer.Children.Add(topGrid);
@@ -3268,7 +3364,103 @@ namespace Niobe
             return card;
         }
 
-        private UIElement CreateSettingsChipSelectorRow<T>(
+        private ContextMenu CreateThemedContextMenu(ThemePalette theme)
+        {
+            Color bg = theme.IsLight ? theme.PillBg : (theme.IsLiquidGlass ? Color.FromArgb(238, 20, 30, 48) : Color.FromRgb(22, 22, 28));
+            Color borderCol = theme.IsLight ? theme.TileBorder : theme.CardBorder;
+
+            var menu = new ContextMenu
+            {
+                HasDropShadow = false,
+                Background = UiBrushes.Get(bg),
+                BorderBrush = UiBrushes.Get(borderCol),
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(4)
+            };
+
+            var tmpl = new ControlTemplate(typeof(ContextMenu));
+            var root = new FrameworkElementFactory(typeof(Border));
+            root.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+            root.SetValue(Border.BorderBrushProperty, new TemplateBindingExtension(Control.BorderBrushProperty));
+            root.SetValue(Border.BorderThicknessProperty, new TemplateBindingExtension(Control.BorderThicknessProperty));
+            root.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
+            root.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+            root.SetValue(UIElement.SnapsToDevicePixelsProperty, true);
+
+            var presenter = new FrameworkElementFactory(typeof(ItemsPresenter));
+            presenter.SetValue(KeyboardNavigation.DirectionalNavigationProperty, KeyboardNavigationMode.Cycle);
+            root.AppendChild(presenter);
+            tmpl.VisualTree = root;
+            menu.Template = tmpl;
+
+            menu.Opened += (s, e) =>
+            {
+                _isContextMenuOpen = true;
+                _collapseDebounceTimer.Stop();
+            };
+            menu.Closed += (s, e) =>
+            {
+                _isContextMenuOpen = false;
+            };
+
+            return menu;
+        }
+
+        private MenuItem CreateThemedMenuItem(string label, bool isSelected, ThemePalette theme, Color accentColor, Action onClick)
+        {
+            Color hoverBg = theme.IsLight ? theme.TileHoverBg : Color.FromRgb(38, 38, 48);
+            Color fgCol = isSelected ? accentColor : theme.TextPrimary;
+
+            var mi = new MenuItem
+            {
+                Header = label,
+                Foreground = UiBrushes.Get(fgCol),
+                FontSize = 11.5,
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                Cursor = Cursors.Hand
+            };
+
+            var tmpl = new ControlTemplate(typeof(MenuItem));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.Name = "ItemBg";
+            borderFactory.SetValue(Border.BackgroundProperty, isSelected
+                ? UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)28 : (byte)36, accentColor.R, accentColor.G, accentColor.B))
+                : Brushes.Transparent);
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            borderFactory.SetValue(Border.PaddingProperty, new Thickness(8, 6, 12, 6));
+            borderFactory.SetValue(Border.MarginProperty, new Thickness(0, 1, 0, 1));
+
+            var rowFactory = new FrameworkElementFactory(typeof(StackPanel));
+            rowFactory.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+            rowFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+
+            var checkFactory = new FrameworkElementFactory(typeof(TextBlock));
+            checkFactory.SetValue(TextBlock.TextProperty, isSelected ? "\uE73E" : "");
+            checkFactory.SetValue(TextBlock.FontFamilyProperty, UiBrushes.FluentIconFont);
+            checkFactory.SetValue(TextBlock.FontSizeProperty, 10.5);
+            checkFactory.SetValue(TextBlock.WidthProperty, 16.0);
+            checkFactory.SetValue(TextBlock.ForegroundProperty, UiBrushes.Get(accentColor));
+            checkFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            rowFactory.AppendChild(checkFactory);
+
+            var textFactory = new FrameworkElementFactory(typeof(ContentPresenter));
+            textFactory.SetValue(ContentPresenter.ContentSourceProperty, "Header");
+            textFactory.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+            rowFactory.AppendChild(textFactory);
+
+            borderFactory.AppendChild(rowFactory);
+            tmpl.VisualTree = borderFactory;
+
+            var hoverTrigger = new Trigger { Property = MenuItem.IsHighlightedProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, UiBrushes.Get(hoverBg), "ItemBg"));
+            tmpl.Triggers.Add(hoverTrigger);
+
+            mi.Template = tmpl;
+            mi.Click += (s, e) => onClick();
+            return mi;
+        }
+
+        private UIElement CreateSettingsDropdownRow<T>(
             string title,
             string subtitle,
             (string Label, T Value)[] options,
@@ -3299,11 +3491,133 @@ namespace Niobe
             Grid.SetColumn(textStack, 0);
             grid.Children.Add(textStack);
 
+            T selectedVal = currentValue;
+            string GetLabel(T val)
+            {
+                foreach (var opt in options)
+                {
+                    if (EqualityComparer<T>.Default.Equals(opt.Value, val))
+                        return opt.Label;
+                }
+                return options.Length > 0 ? options[0].Label : "";
+            }
+
+            var triggerBtn = new Border
+            {
+                Height = 26,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(10, 0, 9, 0),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            triggerBtn.SetResourceReference(Border.BackgroundProperty, "ThemeTileBg");
+            triggerBtn.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
+
+            var btnRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var valueText = new TextBlock
+            {
+                Text = GetLabel(selectedVal),
+                FontSize = 10.5,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            valueText.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            btnRow.Children.Add(valueText);
+
+            var chevron = new TextBlock
+            {
+                Text = "\uE70D",
+                FontFamily = UiBrushes.FluentIconFont,
+                FontSize = 8.5,
+                Margin = new Thickness(7, 1, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            chevron.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextSecondary");
+            btnRow.Children.Add(chevron);
+
+            triggerBtn.Child = btnRow;
+
+            triggerBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+                Color accentColor = GetReadableAccent(theme, _userAccentColor);
+                var menu = CreateThemedContextMenu(theme);
+
+                foreach (var opt in options)
+                {
+                    bool isSel = EqualityComparer<T>.Default.Equals(opt.Value, selectedVal);
+                    T capturedVal = opt.Value;
+                    string capturedLabel = opt.Label;
+                    menu.Items.Add(CreateThemedMenuItem(capturedLabel, isSel, theme, accentColor, () =>
+                    {
+                        selectedVal = capturedVal;
+                        valueText.Text = capturedLabel;
+                        onSelected(capturedVal);
+                    }));
+                }
+
+                menu.PlacementTarget = triggerBtn;
+                menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+                menu.IsOpen = true;
+            };
+
+            Grid.SetColumn(triggerBtn, 1);
+            grid.Children.Add(triggerBtn);
+            card.Child = grid;
+            return card;
+        }
+
+        private UIElement CreateSettingsChipSelectorRow<T>(
+            string title,
+            string subtitle,
+            (string Label, T Value)[] options,
+            T currentValue,
+            Action<T> onSelected)
+        {
+            if (options.Length >= 3)
+            {
+                return CreateSettingsDropdownRow(title, subtitle, options, currentValue, onSelected);
+            }
+
+            var card = CreateSettingsCardContainer();
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var textStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+            var cTitle = new TextBlock
+            {
+                Text = title,
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold
+            };
+            cTitle.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            textStack.Children.Add(cTitle);
+            var cSub = new TextBlock
+            {
+                Text = subtitle,
+                FontSize = 9.5
+            };
+            cSub.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            textStack.Children.Add(cSub);
+            Grid.SetColumn(textStack, 0);
+            grid.Children.Add(textStack);
+
             var chipsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var chipBorders = new List<(Border Border, TextBlock Label, T Value)>();
 
-            var selBg = UiBrushes.Get(Color.FromArgb(48, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
-            var selBorder = UiBrushes.Get(_userAccentColor);
+            var chipTheme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            Color chipAccent = GetReadableAccent(chipTheme, _userAccentColor);
+            var selBg = UiBrushes.Get(Color.FromArgb(chipTheme.IsLight ? (byte)36 : (byte)52, chipAccent.R, chipAccent.G, chipAccent.B));
+            var selBorder = UiBrushes.Get(chipAccent);
 
             void ApplyChipState(Border chipBorder, TextBlock chipLabel, bool isSelected)
             {
@@ -3316,9 +3630,9 @@ namespace Niobe
                 }
                 else
                 {
-                    chipBorder.SetResourceReference(Border.BackgroundProperty, "ThemeInnerBg");
-                    chipBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
-                    chipLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextSecondary");
+                    chipBorder.SetResourceReference(Border.BackgroundProperty, "ThemeTileBg");
+                    chipBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeTileBorder");
+                    chipLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
                     chipLabel.FontWeight = FontWeights.Normal;
                 }
             }

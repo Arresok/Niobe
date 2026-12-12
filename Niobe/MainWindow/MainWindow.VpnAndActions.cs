@@ -48,7 +48,12 @@ namespace Niobe
             HighlightTabButton(TabControlsBtn, index == 3);
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, index == 4);
 
-            if (index == 1)
+            if (index == 0)
+            {
+                _mediaService.RefreshTimeline();
+                UpdatePlaybackProgressUI(_mediaService.Position, _mediaService.Duration);
+            }
+            else if (index == 1)
             {
                 if (_clipboardDirty || ClipboardHistoryListContainer?.Children.Count == 0)
                 {
@@ -61,6 +66,9 @@ namespace Niobe
                 RenderTimerPresets();
                 UpdateTimerTabUI();
             }
+
+            UpdateRenderLoopState();
+            UpdatePlaybackTimelineTimerState();
         }
 
         private void HighlightTabButton(Button btn, bool isActive)
@@ -95,7 +103,7 @@ namespace Niobe
         private void PinButton_Click(object sender, RoutedEventArgs e)
         {
             _isPinned = !_isPinned;
-            PinButton.Foreground = UiBrushes.Get(_isPinned ? _userAccentColor : Color.FromRgb(184, 184, 198));
+            PinButton.Foreground = (System.Windows.Media.Brush)FindResource(_isPinned ? "ThemeAccentText" : "ThemeNavBtnFg");
             ShowTemporaryStatus(_isPinned ? "Niobe закреплена на экране" : "Режим автоскрытия активен");
         }
 
@@ -126,6 +134,8 @@ namespace Niobe
 
         private async Task LaunchScreenClipHiddenAsync()
         {
+            if (_isCaptureInProgress) return;
+            _isCaptureInProgress = true;
             try
             {
                 BeginHideForScreenCapture();
@@ -159,6 +169,9 @@ namespace Niobe
             finally
             {
                 EndHideForScreenCapture(collapseIfUnpinned: true);
+                _isCaptureInProgress = false;
+                _idleTrimTimer.Stop();
+                _idleTrimTimer.Start();
             }
         }
 
@@ -216,22 +229,37 @@ namespace Niobe
 
         private async Task LaunchNiobeCaptureAsync(CaptureOverlayMode mode)
         {
+            if (_isCaptureInProgress) return;
+            _isCaptureInProgress = true;
+
             string screenshotsFolder = NiobeSettingsService.GetEffectiveScreenshotsFolder(_settings);
             CaptureOverlayResult? result = null;
             try
             {
                 BeginHideForScreenCapture();
-                await Task.Delay(120);
+                await Task.Delay(160);
 
                 var overlay = new ScreenCaptureOverlayWindow(mode, _userAccentColor, screenshotsFolder);
                 overlay.ShowDialog();
                 result = overlay.Result;
             }
-            catch { }
+            catch (Exception ex)
+            {
+                try
+                {
+                    string logPath = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "Niobe", "error.log");
+                    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [Capture]\r\n{ex}\r\n\r\n");
+                }
+                catch { }
+            }
             finally
             {
-                bool autoCollapse = result == null || result.Action != CaptureOverlayAction.Cancelled;
-                EndHideForScreenCapture(collapseIfUnpinned: autoCollapse);
+                EndHideForScreenCapture(collapseIfUnpinned: true);
+                _isCaptureInProgress = false;
+                _idleTrimTimer.Stop();
+                _idleTrimTimer.Start();
             }
 
             if (result == null || result.Action == CaptureOverlayAction.Cancelled)
@@ -319,6 +347,7 @@ namespace Niobe
                 }
 
                 OnRecordingStateChangedForActivities(isRecording, elapsed);
+                UpdateRenderLoopState();
             });
         }
 
@@ -367,15 +396,18 @@ namespace Niobe
 
         private async void ActionFullScreen_Click(object sender, RoutedEventArgs e)
         {
+            if (_isCaptureInProgress) return;
+            _isCaptureInProgress = true;
             try
             {
                 BeginHideForScreenCapture();
                 await Task.Delay(180);
 
-                int virtLeft = (int)SystemParameters.VirtualScreenLeft;
-                int virtTop = (int)SystemParameters.VirtualScreenTop;
-                int virtWidth = (int)SystemParameters.VirtualScreenWidth;
-                int virtHeight = (int)SystemParameters.VirtualScreenHeight;
+                Win32.RECT virt = Win32.GetVirtualScreenBounds();
+                int virtLeft = virt.Left;
+                int virtTop = virt.Top;
+                int virtWidth = virt.Width;
+                int virtHeight = virt.Height;
 
                 using (var screenBmp = new Bitmap(virtWidth, virtHeight, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
                 {
@@ -416,11 +448,16 @@ namespace Niobe
             finally
             {
                 EndHideForScreenCapture(collapseIfUnpinned: true);
+                _isCaptureInProgress = false;
+                _idleTrimTimer.Stop();
+                _idleTrimTimer.Start();
             }
         }
 
         private async void ActionScreenText_Click(object sender, RoutedEventArgs e)
         {
+            if (_isCaptureInProgress) return;
+            _isCaptureInProgress = true;
             try
             {
                 BeginHideForScreenCapture();
@@ -468,6 +505,9 @@ namespace Niobe
             finally
             {
                 EndHideForScreenCapture(collapseIfUnpinned: true);
+                _isCaptureInProgress = false;
+                _idleTrimTimer.Stop();
+                _idleTrimTimer.Start();
             }
         }
 
@@ -711,39 +751,73 @@ namespace Niobe
             }
         }
 
+        private Color GetVpnHighlightColor(ThemePalette theme)
+        {
+            if (string.Equals(_settings.HappVpnColorMode, "Green", StringComparison.OrdinalIgnoreCase))
+            {
+                return theme.IsLight ? Color.FromRgb(22, 148, 62) : Color.FromRgb(0x30, 0xD1, 0x58);
+            }
+            return GetReadableAccent(theme, _userAccentColor);
+        }
+
+        private void HappVpnCard_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            Color accentColor = GetReadableAccent(theme, _userAccentColor);
+            bool isGreen = string.Equals(_settings.HappVpnColorMode, "Green", StringComparison.OrdinalIgnoreCase);
+
+            var menu = CreateThemedContextMenu(theme);
+            menu.Items.Add(CreateThemedMenuItem("Акцентный цвет", !isGreen, theme, accentColor, () =>
+            {
+                _settings.HappVpnColorMode = "Accent";
+                _settingsService.Save();
+                ApplySettingsToUI();
+            }));
+            menu.Items.Add(CreateThemedMenuItem("Стандартный зелёный", isGreen, theme, accentColor, () =>
+            {
+                _settings.HappVpnColorMode = "Green";
+                _settingsService.Save();
+                ApplySettingsToUI();
+            }));
+
+            menu.PlacementTarget = HappVpnCard;
+            menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            menu.IsOpen = true;
+        }
+
         private void UpdateVpnUI(bool isConnected, HappServerProfile? selectedServer)
         {
             if (VpnToggleButton == null || VpnButtonGlowRing == null) return;
 
             UpdateVpnAvailabilityUI();
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
 
             if (isConnected)
             {
-                var greenBrush = UiBrushes.Get(0x30, 0xD1, 0x58);
-                VpnButtonGlowRing.Background = UiBrushes.Get(0x12, 0x28, 0x18);
-                VpnButtonGlowRing.BorderBrush = greenBrush;
-                VpnButtonShadow.Opacity = 0.85;
-                VpnButtonShadow.BlurRadius = 14;
+                Color vpnCol = GetVpnHighlightColor(theme);
+                var vpnBrush = UiBrushes.Get(vpnCol);
+                VpnButtonGlowRing.Background = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)30 : (byte)44, vpnCol.R, vpnCol.G, vpnCol.B));
+                VpnButtonGlowRing.BorderBrush = vpnBrush;
+                VpnButtonGlowRing.BorderThickness = new Thickness(2.0);
 
-                VpnIconPath.Stroke = greenBrush;
-                VpnStatusMiniDot.Fill = greenBrush;
+                VpnIconPath.Stroke = vpnBrush;
+                VpnStatusMiniDot.Fill = vpnBrush;
                 VpnStatusText.Text = "АКТИВЕН";
-                VpnStatusText.Foreground = greenBrush;
+                VpnStatusText.Foreground = vpnBrush;
 
                 if (VpnErrorBanner != null) VpnErrorBanner.Visibility = Visibility.Collapsed;
             }
             else
             {
-                var themeOff = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-                VpnButtonGlowRing.Background = UiBrushes.Get(themeOff.InnerBg);
-                VpnButtonGlowRing.BorderBrush = UiBrushes.Get(themeOff.CardBorder);
-                VpnButtonShadow.Opacity = 0;
-                VpnButtonShadow.BlurRadius = 0;
+                VpnButtonGlowRing.Background = UiBrushes.Get(theme.InnerBg);
+                VpnButtonGlowRing.BorderBrush = UiBrushes.Get(theme.CardBorder);
+                VpnButtonGlowRing.BorderThickness = new Thickness(1.5);
 
-                VpnIconPath.Stroke = UiBrushes.Get(themeOff.TextSecondary);
-                VpnStatusMiniDot.Fill = UiBrushes.Get(themeOff.TextMuted);
+                VpnIconPath.Stroke = UiBrushes.Get(theme.TextSecondary);
+                VpnStatusMiniDot.Fill = UiBrushes.Get(theme.TextMuted);
                 VpnStatusText.Text = "HAPP";
-                VpnStatusText.Foreground = UiBrushes.Get(themeOff.TextMuted);
+                VpnStatusText.Foreground = UiBrushes.Get(theme.TextMuted);
             }
 
             if (string.Equals(_settings.CompactIndicatorMode, "Vpn", StringComparison.OrdinalIgnoreCase))
@@ -792,10 +866,11 @@ namespace Niobe
             }
 
             var rowStyle = (Style)FindResource("ModernVpnServerButtonStyle");
-            var greenBrush = UiBrushes.Get(theme.IsLight ? Color.FromRgb(22, 148, 62) : Color.FromRgb(0x30, 0xD1, 0x58));
-            var selRowBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)28, 0x30, 0xD1, 0x58));
-            var selBadgeBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)36 : (byte)48, 0x30, 0xD1, 0x58));
-            var selBadgeBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)96, 0x30, 0xD1, 0x58));
+            Color vpnCol = GetVpnHighlightColor(theme);
+            var greenBrush = UiBrushes.Get(vpnCol);
+            var selRowBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)32 : (byte)28, vpnCol.R, vpnCol.G, vpnCol.B));
+            var selBadgeBg = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)36 : (byte)48, vpnCol.R, vpnCol.G, vpnCol.B));
+            var selBadgeBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)110 : (byte)96, vpnCol.R, vpnCol.G, vpnCol.B));
             var flagBrush = UiBrushes.Get(theme.TextMuted);
             var unselRadio = UiBrushes.Get(theme.TextMuted);
             var unselName = UiBrushes.Get(theme.TextSecondary);

@@ -91,7 +91,8 @@ namespace Niobe
                     MusicVolumeBadgeText.Text = _currentSource.BadgeText;
                     bool isBright = (_currentSource.BrandColor.R * 0.299 + _currentSource.BrandColor.G * 0.587 + _currentSource.BrandColor.B * 0.114) > 160;
                     MusicVolumeBadgeText.Foreground = isBright ? Brushes.Black : Brushes.White;
-                    MusicVolumeText.Foreground = UiBrushes.Get(_currentSource.BrandColor);
+                    var themeVol = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+                    MusicVolumeText.Foreground = UiBrushes.Get(themeVol.IsLight ? DarkenForLightBg(_currentSource.BrandColor) : _currentSource.BrandColor);
 
                     float appVol = _audioService.GetAppVolume(_currentSource.ProcessKeywords, _currentSource.VolumeLabel);
                     MusicVolumeSlider.Value = appVol;
@@ -128,7 +129,8 @@ namespace Niobe
                         MusicVolumeBadgeText.Text = _currentSource.BadgeText;
                         bool isBright = (_currentSource.BrandColor.R * 0.299 + _currentSource.BrandColor.G * 0.587 + _currentSource.BrandColor.B * 0.114) > 160;
                         MusicVolumeBadgeText.Foreground = isBright ? Brushes.Black : Brushes.White;
-                        MusicVolumeText.Foreground = UiBrushes.Get(_currentSource.BrandColor);
+                        var themeVol = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+                    MusicVolumeText.Foreground = UiBrushes.Get(themeVol.IsLight ? DarkenForLightBg(_currentSource.BrandColor) : _currentSource.BrandColor);
 
                         float appVol = _audioService.GetAppVolume(_currentSource.ProcessKeywords, _currentSource.VolumeLabel);
                         MusicVolumeSlider.Value = appVol;
@@ -161,7 +163,7 @@ namespace Niobe
                         MusicVolumeBadge.Background = UiBrushes.Get(40, 40, 48);
                         MusicVolumeBadgeText.Text = "♪";
                         MusicVolumeBadgeText.Foreground = Brushes.White;
-                        MusicVolumeText.Foreground = Brushes.White;
+                        MusicVolumeText.Foreground = (Brush)FindResource("ThemeTextPrimary");
 
                         float masterVol = _audioService.GetVolume();
                         MusicVolumeSlider.Value = masterVol;
@@ -172,6 +174,9 @@ namespace Niobe
                     if (_isToastActive) EndTrackToast();
                     UpdatePillWidth(true);
                 }
+
+                UpdateRenderLoopState();
+                UpdatePlaybackTimelineTimerState();
             });
         }
 
@@ -179,6 +184,7 @@ namespace Niobe
         {
             try
             {
+                var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
                 _targetAccentColor = accentColor;
                 if (!animate)
                 {
@@ -188,12 +194,27 @@ namespace Niobe
                     _currentAccentColor = accentColor;
                 }
 
-                Color trackColor = Color.FromRgb(
-                    (byte)Math.Clamp((int)(accentColor.R * 0.18 + 22), 0, 255),
-                    (byte)Math.Clamp((int)(accentColor.G * 0.18 + 18), 0, 255),
-                    (byte)Math.Clamp((int)(accentColor.B * 0.18 + 22), 0, 255));
+                if (!_settings.AdaptivePlayerGlow)
+                {
+                    if (FindResource("ThemeSliderTrack") is Brush trackBrush)
+                    {
+                        PlayerProgressTrack.Background = trackBrush;
+                    }
+                    return;
+                }
+
+                Color trackColor = theme.IsLight
+                    ? Color.FromRgb(
+                        (byte)Math.Clamp((int)(accentColor.R * 0.14 + 190), 0, 255),
+                        (byte)Math.Clamp((int)(accentColor.G * 0.14 + 188), 0, 255),
+                        (byte)Math.Clamp((int)(accentColor.B * 0.14 + 194), 0, 255))
+                    : Color.FromRgb(
+                        (byte)Math.Clamp((int)(accentColor.R * 0.18 + 22), 0, 255),
+                        (byte)Math.Clamp((int)(accentColor.G * 0.18 + 18), 0, 255),
+                        (byte)Math.Clamp((int)(accentColor.B * 0.18 + 22), 0, 255));
 
                 PlayerProgressTrack.Background = UiBrushes.Get(trackColor);
+                if (animate) UpdateRenderLoopState();
             }
             catch { }
         }
@@ -202,7 +223,7 @@ namespace Niobe
         {
             if (!_mediaService.IsPlaying || _isDraggingProgressBar) return;
 
-            _mediaService.Position += TimeSpan.FromMilliseconds(250);
+            _mediaService.Position += TimeSpan.FromMilliseconds(500);
             if (_mediaService.Duration > TimeSpan.Zero && _mediaService.Position > _mediaService.Duration)
             {
                 _mediaService.Position = _mediaService.Duration;
@@ -307,8 +328,6 @@ namespace Niobe
             }
             if (ExpandedCoverFallbackGlow != null)
                 ExpandedCoverFallbackGlow.Fill = brandBrush;
-            if (ExpandedCoverGlowEffect != null)
-                ExpandedCoverGlowEffect.Color = src.BrandColor;
             if (ExpandedCoverFallbackStop0 != null)
             {
                 ExpandedCoverFallbackStop0.Color = Color.FromArgb(255, (byte)(src.BrandColor.R / 4), (byte)(src.BrandColor.G / 4), (byte)(src.BrandColor.B / 4));

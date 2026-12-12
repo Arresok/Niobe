@@ -18,9 +18,20 @@ namespace Niobe.Services
         public string Id { get; set; } = Guid.NewGuid().ToString("N");
         public bool IsImage { get; set; }
         public string Text { get; set; } = "";
-        public byte[]? ImageBytes { get; set; }
+        public string? ImageCachePath { get; set; }
+        public string? ImageHash { get; set; }
+        public long ImageByteSize { get; set; }
         public int ImageWidth { get; set; }
         public int ImageHeight { get; set; }
+        public bool HasImage => IsImage && !string.IsNullOrEmpty(ImageCachePath) && File.Exists(ImageCachePath);
+
+        public byte[]? LoadImageBytes()
+        {
+            if (string.IsNullOrEmpty(ImageCachePath) || !File.Exists(ImageCachePath)) return null;
+            try { return File.ReadAllBytes(ImageCachePath); }
+            catch { return null; }
+        }
+
         public DateTimeOffset Timestamp { get; set; } = DateTimeOffset.Now;
         public string? SourceDeviceName { get; set; }
         public ClipboardHistoryItem? WinRtItem { get; set; }
@@ -39,6 +50,7 @@ namespace Niobe.Services
         private readonly object _sync = new();
         private readonly List<ClipboardEntry> _entries = new();
         private readonly string _storagePath;
+        private readonly string _imageCacheDir;
         private DateTime _suppressUntilUtc = DateTime.MinValue;
         private string _lastRemoteHash = string.Empty;
         private DateTime _lastRemoteHashUntilUtc = DateTime.MinValue;
@@ -55,6 +67,9 @@ namespace Niobe.Services
                 "Niobe");
             Directory.CreateDirectory(appDir);
             _storagePath = Path.Combine(appDir, "clipboard_history.json");
+            _imageCacheDir = Path.Combine(appDir, "clip_cache");
+            Directory.CreateDirectory(_imageCacheDir);
+            CleanupAllCacheFilesSafe();
         }
 
         public List<ClipboardEntry> GetEntriesSnapshot()
@@ -75,6 +90,7 @@ namespace Niobe.Services
                 if (_entries.Count > _maxEntries)
                 {
                     _entries.RemoveRange(_maxEntries, _entries.Count - _maxEntries);
+                    CleanupUnusedCacheFilesLocked();
                     SavePersistedHistoryLocked();
                     trimmed = true;
                 }
@@ -124,12 +140,24 @@ namespace Niobe.Services
                 var result = await WinRtClipboard.GetHistoryItemsAsync();
                 if (result.Status == ClipboardHistoryItemsResultStatus.Success && result.Items != null)
                 {
+                    HashSet<string> knownIds;
+                    lock (_sync)
+                    {
+                        knownIds = new HashSet<string>(
+                            _entries.Where(e => !string.IsNullOrEmpty(e.Id) && (!e.IsImage || e.HasImage))
+                                    .Select(e => e.Id),
+                            StringComparer.Ordinal);
+                    }
+
                     var extracted = new List<ClipboardEntry>();
                     int limit = Math.Min(result.Items.Count, 25);
 
                     for (int i = 0; i < limit; i++)
                     {
                         var item = result.Items[i];
+                        if (!string.IsNullOrEmpty(item.Id) && knownIds.Contains(item.Id))
+                            continue;
+
                         try
                         {
                             var content = item.Content;
@@ -157,16 +185,22 @@ namespace Niobe.Services
                                     if (bytes != null && bytes.Length > 0)
                                     {
                                         (int w, int h) = GetImageDimensions(bytes);
-                                        extracted.Add(new ClipboardEntry
+                                        var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes);
+                                        if (!string.IsNullOrEmpty(cachePath))
                                         {
-                                            Id = item.Id,
-                                            IsImage = true,
-                                            ImageBytes = bytes,
-                                            ImageWidth = w,
-                                            ImageHeight = h,
-                                            Timestamp = item.Timestamp,
-                                            WinRtItem = item
-                                        });
+                                            extracted.Add(new ClipboardEntry
+                                            {
+                                                Id = item.Id,
+                                                IsImage = true,
+                                                ImageCachePath = cachePath,
+                                                ImageHash = hash,
+                                                ImageByteSize = byteSize,
+                                                ImageWidth = w,
+                                                ImageHeight = h,
+                                                Timestamp = item.Timestamp,
+                                                WinRtItem = item
+                                            });
+                                        }
                                     }
                                 }
                             }
@@ -226,11 +260,14 @@ namespace Niobe.Services
                     _lastRemoteHashUntilUtc = DateTime.UtcNow.AddSeconds(3);
 
                     WpfClipboard.SetImage(bmp);
+                    var (cachePath, cachedHash, byteSize) = SaveImageToDiskCache(bytes);
 
                     var entry = new ClipboardEntry
                     {
                         IsImage = true,
-                        ImageBytes = bytes,
+                        ImageCachePath = cachePath,
+                        ImageHash = cachedHash,
+                        ImageByteSize = byteSize,
                         ImageWidth = payload.ImageWidth > 0 ? payload.ImageWidth : bmp.PixelWidth,
                         ImageHeight = payload.ImageHeight > 0 ? payload.ImageHeight : bmp.PixelHeight,
                         SourceDeviceName = fromDeviceName,
@@ -308,11 +345,14 @@ namespace Niobe.Services
                         byte[]? bytes = EncodeBitmapToPng(img);
                         if (bytes != null && bytes.Length > 0)
                         {
-                            capturedHash = SyncCryptoHelper.ComputeSha256Hex(bytes);
+                            var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes);
+                            capturedHash = hash;
                             captured = new ClipboardEntry
                             {
                                 IsImage = true,
-                                ImageBytes = bytes,
+                                ImageCachePath = cachePath,
+                                ImageHash = hash,
+                                ImageByteSize = byteSize,
                                 ImageWidth = img.PixelWidth,
                                 ImageHeight = img.PixelHeight,
                                 Timestamp = DateTimeOffset.Now
@@ -363,9 +403,9 @@ namespace Niobe.Services
             {
                 try
                 {
-                    if (entry.IsImage && entry.ImageBytes != null && entry.ImageBytes.Length > 0)
+                    if (entry.HasImage)
                     {
-                        var bmp = DecodeBitmapFromBytes(entry.ImageBytes);
+                        var bmp = DecodeBitmapFromFile(entry.ImageCachePath);
                         if (bmp != null)
                         {
                             WpfClipboard.SetImage(bmp);
@@ -412,6 +452,7 @@ namespace Niobe.Services
             lock (_sync)
             {
                 _entries.RemoveAll(e => ReferenceEquals(e, entry) || (!string.IsNullOrEmpty(entry.Id) && e.Id == entry.Id));
+                CleanupUnusedCacheFilesLocked();
                 SavePersistedHistoryLocked();
             }
 
@@ -431,6 +472,7 @@ namespace Niobe.Services
             lock (_sync)
             {
                 _entries.Clear();
+                CleanupUnusedCacheFilesLocked();
                 SavePersistedHistoryLocked();
             }
 
@@ -454,11 +496,8 @@ namespace Niobe.Services
                     break;
                 }
                 if (incoming.IsImage && existing.IsImage &&
-                    incoming.ImageBytes != null && existing.ImageBytes != null &&
-                    incoming.ImageBytes.Length == existing.ImageBytes.Length &&
-                    incoming.ImageWidth == existing.ImageWidth &&
-                    incoming.ImageHeight == existing.ImageHeight &&
-                    incoming.ImageBytes.AsSpan().SequenceEqual(existing.ImageBytes))
+                    !string.IsNullOrEmpty(incoming.ImageHash) &&
+                    string.Equals(incoming.ImageHash, existing.ImageHash, StringComparison.OrdinalIgnoreCase))
                 {
                     existingIndex = i;
                     break;
@@ -470,6 +509,9 @@ namespace Niobe.Services
                 var existing = _entries[existingIndex];
                 if (incoming.WinRtItem != null) existing.WinRtItem = incoming.WinRtItem;
                 if (!string.IsNullOrEmpty(incoming.Id)) existing.Id = incoming.Id;
+                if (!string.IsNullOrEmpty(incoming.ImageCachePath)) existing.ImageCachePath = incoming.ImageCachePath;
+                if (!string.IsNullOrEmpty(incoming.ImageHash)) existing.ImageHash = incoming.ImageHash;
+                if (incoming.ImageByteSize > 0) existing.ImageByteSize = incoming.ImageByteSize;
                 if (!string.IsNullOrEmpty(incoming.SourceDeviceName)) existing.SourceDeviceName = incoming.SourceDeviceName;
                 if (incoming.Timestamp > existing.Timestamp) existing.Timestamp = incoming.Timestamp;
 
@@ -494,6 +536,7 @@ namespace Niobe.Services
             if (_entries.Count > _maxEntries)
             {
                 _entries.RemoveRange(_maxEntries, _entries.Count - _maxEntries);
+                CleanupUnusedCacheFilesLocked();
             }
         }
 
@@ -602,6 +645,96 @@ namespace Niobe.Services
             {
                 return null;
             }
+        }
+
+        public static BitmapImage? DecodeBitmapFromFile(string? filePath, int decodePixelWidth = 0)
+        {
+            if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) return null;
+            try
+            {
+                using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                if (decodePixelWidth > 0)
+                {
+                    bmp.DecodePixelWidth = decodePixelWidth;
+                }
+                bmp.StreamSource = fs;
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private (string? path, string hash, long size) SaveImageToDiskCache(byte[] rawBytes)
+        {
+            try
+            {
+                byte[] bytes = rawBytes;
+                if (rawBytes.Length > 512 * 1024 && rawBytes.Length >= 2 && rawBytes[0] == (byte)'B' && rawBytes[1] == (byte)'M')
+                {
+                    var bmp = DecodeBitmapFromBytes(rawBytes);
+                    if (bmp != null)
+                    {
+                        byte[]? pngBytes = EncodeBitmapToPng(bmp);
+                        if (pngBytes != null && pngBytes.Length > 0 && pngBytes.Length < rawBytes.Length)
+                        {
+                            bytes = pngBytes;
+                        }
+                    }
+                }
+
+                string hash = SyncCryptoHelper.ComputeSha256Hex(bytes);
+                Directory.CreateDirectory(_imageCacheDir);
+                string filePath = Path.Combine(_imageCacheDir, hash.Substring(0, 24) + ".img");
+                if (!File.Exists(filePath))
+                {
+                    File.WriteAllBytes(filePath, bytes);
+                }
+                return (filePath, hash, bytes.LongLength);
+            }
+            catch
+            {
+                return (null, string.Empty, 0);
+            }
+        }
+
+        private void CleanupUnusedCacheFilesLocked()
+        {
+            try
+            {
+                if (!Directory.Exists(_imageCacheDir)) return;
+                var livePaths = new HashSet<string>(
+                    _entries.Where(e => !string.IsNullOrEmpty(e.ImageCachePath)).Select(e => e.ImageCachePath!),
+                    StringComparer.OrdinalIgnoreCase);
+
+                foreach (string file in Directory.EnumerateFiles(_imageCacheDir, "*.img"))
+                {
+                    if (!livePaths.Contains(file))
+                    {
+                        try { File.Delete(file); } catch { }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private void CleanupAllCacheFilesSafe()
+        {
+            try
+            {
+                if (!Directory.Exists(_imageCacheDir)) return;
+                foreach (string file in Directory.EnumerateFiles(_imageCacheDir, "*.img"))
+                {
+                    try { File.Delete(file); } catch { }
+                }
+            }
+            catch { }
         }
 
         private static (int width, int height) GetImageDimensions(byte[] bytes)

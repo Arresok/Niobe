@@ -198,6 +198,12 @@ namespace Niobe.Windows
             PreviewScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.0, dur) { EasingFunction = PreviewEase });
         }
 
+        public void ClearContent()
+        {
+            PreviewImage.Source = null;
+            PreviewTextBlock.Text = string.Empty;
+        }
+
         private static string FormatLinesLabel(int count)
         {
             int mod100 = count % 100;

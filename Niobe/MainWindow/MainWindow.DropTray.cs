@@ -506,12 +506,13 @@ namespace Niobe
 
             if (entry.IsImage)
             {
-                if (_settings.SyncClipboardImages && entry.ImageBytes != null && entry.ImageBytes.Length > 0)
+                byte[]? syncImgBytes = _settings.SyncClipboardImages && entry.HasImage ? entry.LoadImageBytes() : null;
+                if (syncImgBytes != null && syncImgBytes.Length > 0)
                 {
                     if (_directSyncClient.IsConnected)
-                        _ = _directSyncClient.SendClipboardImageAsync(entry.ImageBytes, entry.ImageWidth, entry.ImageHeight);
+                        _ = _directSyncClient.SendClipboardImageAsync(syncImgBytes, entry.ImageWidth, entry.ImageHeight);
                     if (_syncService.IsConnected)
-                        _ = _syncService.SendClipboardImageAsync(entry.ImageBytes, entry.ImageWidth, entry.ImageHeight);
+                        _ = _syncService.SendClipboardImageAsync(syncImgBytes, entry.ImageWidth, entry.ImageHeight);
                 }
             }
             else if (!string.IsNullOrWhiteSpace(entry.Text))

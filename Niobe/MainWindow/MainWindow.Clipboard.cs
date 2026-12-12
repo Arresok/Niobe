@@ -17,33 +17,79 @@ namespace Niobe
 
         private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
         {
-            if (nCode >= 0 && _settings.InterceptWinV)
+            if (nCode >= 0)
             {
                 var kb = Marshal.PtrToStructure<Win32.KBDLLHOOKSTRUCT>(lParam);
-                if ((kb.flags & Win32.LLKHF_INJECTED) == 0 && kb.vkCode == Win32.VK_V)
+                if ((kb.flags & Win32.LLKHF_INJECTED) == 0)
                 {
-                    if (wParam == (IntPtr)Win32.WM_KEYUP || wParam == (IntPtr)Win32.WM_SYSKEYUP)
+                    if (_settings.InterceptWinV && kb.vkCode == Win32.VK_V)
                     {
-                        if (_suppressNextVKeyUp)
+                        if (wParam == (IntPtr)Win32.WM_KEYUP || wParam == (IntPtr)Win32.WM_SYSKEYUP)
                         {
-                            _suppressNextVKeyUp = false;
-                            return (IntPtr)1;
+                            if (_suppressNextVKeyUp)
+                            {
+                                _suppressNextVKeyUp = false;
+                                return (IntPtr)1;
+                            }
+                        }
+                        else if (wParam == (IntPtr)Win32.WM_KEYDOWN || wParam == (IntPtr)Win32.WM_SYSKEYDOWN)
+                        {
+                            bool winHeld = (Win32.GetAsyncKeyState(Win32.VK_LWIN) & 0x8000) != 0 ||
+                                           (Win32.GetAsyncKeyState(Win32.VK_RWIN) & 0x8000) != 0;
+                            bool ctrlHeld = (Win32.GetAsyncKeyState(Win32.VK_CONTROL) & 0x8000) != 0;
+                            bool altHeld = (Win32.GetAsyncKeyState(Win32.VK_MENU) & 0x8000) != 0;
+                            bool shiftHeld = (Win32.GetAsyncKeyState(Win32.VK_SHIFT) & 0x8000) != 0;
+
+                            if (winHeld && !ctrlHeld && !altHeld && !shiftHeld)
+                            {
+                                Win32.SendWinKeyMask();
+                                _suppressNextVKeyUp = true;
+                                Dispatcher.BeginInvoke(new Action(ToggleClipboardFromWinV));
+                                return (IntPtr)1;
+                            }
                         }
                     }
-                    else if (wParam == (IntPtr)Win32.WM_KEYDOWN || wParam == (IntPtr)Win32.WM_SYSKEYDOWN)
+                    else if (kb.vkCode == Win32.VK_S)
                     {
-                        bool winHeld = (Win32.GetAsyncKeyState(Win32.VK_LWIN) & 0x8000) != 0 ||
-                                       (Win32.GetAsyncKeyState(Win32.VK_RWIN) & 0x8000) != 0;
-                        bool ctrlHeld = (Win32.GetAsyncKeyState(Win32.VK_CONTROL) & 0x8000) != 0;
-                        bool altHeld = (Win32.GetAsyncKeyState(Win32.VK_MENU) & 0x8000) != 0;
-                        bool shiftHeld = (Win32.GetAsyncKeyState(Win32.VK_SHIFT) & 0x8000) != 0;
-
-                        if (winHeld && !ctrlHeld && !altHeld && !shiftHeld)
+                        if (wParam == (IntPtr)Win32.WM_KEYUP || wParam == (IntPtr)Win32.WM_SYSKEYUP)
                         {
-                            Win32.SendWinKeyMask();
-                            _suppressNextVKeyUp = true;
-                            Dispatcher.BeginInvoke(new Action(ToggleClipboardFromWinV));
-                            return (IntPtr)1;
+                            if (_suppressNextSKeyUp)
+                            {
+                                _suppressNextSKeyUp = false;
+                                return (IntPtr)1;
+                            }
+                        }
+                        else if (wParam == (IntPtr)Win32.WM_KEYDOWN || wParam == (IntPtr)Win32.WM_SYSKEYDOWN)
+                        {
+                            bool ctrlHeld = (Win32.GetAsyncKeyState(Win32.VK_CONTROL) & 0x8000) != 0 ||
+                                            (Win32.GetAsyncKeyState(Win32.VK_LCONTROL) & 0x8000) != 0 ||
+                                            (Win32.GetAsyncKeyState(Win32.VK_RCONTROL) & 0x8000) != 0;
+                            bool shiftHeld = (Win32.GetAsyncKeyState(Win32.VK_SHIFT) & 0x8000) != 0 ||
+                                             (Win32.GetAsyncKeyState(Win32.VK_LSHIFT) & 0x8000) != 0 ||
+                                             (Win32.GetAsyncKeyState(Win32.VK_RSHIFT) & 0x8000) != 0;
+                            bool altHeld = (Win32.GetAsyncKeyState(Win32.VK_MENU) & 0x8000) != 0 ||
+                                           (Win32.GetAsyncKeyState(Win32.VK_LMENU) & 0x8000) != 0 ||
+                                           (Win32.GetAsyncKeyState(Win32.VK_RMENU) & 0x8000) != 0;
+                            bool winHeld = (Win32.GetAsyncKeyState(Win32.VK_LWIN) & 0x8000) != 0 ||
+                                           (Win32.GetAsyncKeyState(Win32.VK_RWIN) & 0x8000) != 0;
+
+                            bool isCtrlShiftS = ctrlHeld && shiftHeld && !altHeld && !winHeld;
+                            bool isWinShiftS = winHeld && shiftHeld && !altHeld &&
+                                               !string.Equals(_settings.CaptureProvider, "Windows", StringComparison.OrdinalIgnoreCase);
+
+                            if (isCtrlShiftS || isWinShiftS)
+                            {
+                                if (winHeld)
+                                {
+                                    Win32.SendWinKeyMask();
+                                }
+                                if (!_suppressNextSKeyUp)
+                                {
+                                    _suppressNextSKeyUp = true;
+                                    Dispatcher.BeginInvoke(new Action(TriggerScreenshotFromHotkey));
+                                }
+                                return (IntPtr)1;
+                            }
                         }
                     }
                 }
@@ -193,10 +239,10 @@ namespace Niobe
                 string textGlyph = "\uE8A5";
                 Color textGlyphColor = theme.TextSecondary;
 
-                if (entry.IsImage && entry.ImageBytes != null)
+                if (entry.HasImage)
                 {
-                    // Decode compact 96px thumbnail instead of full 4K frame in list view
-                    var bmp = ClipboardHistoryService.DecodeBitmapFromBytes(entry.ImageBytes, decodePixelWidth: 96);
+                    // Decode compact 96px thumbnail from disk cache instead of keeping raw buffers in RAM
+                    var bmp = ClipboardHistoryService.DecodeBitmapFromFile(entry.ImageCachePath, decodePixelWidth: 96);
                     if (bmp != null)
                     {
                         var rect = new System.Windows.Shapes.Rectangle
@@ -488,11 +534,11 @@ namespace Niobe
                     await _clipboardService.PasteEntryAsync(capturedEntry);
                 };
 
-                if (_settings.ClipboardRmbPreview && capturedEntry.IsImage && capturedEntry.ImageBytes != null)
+                if (_settings.ClipboardRmbPreview && capturedEntry.HasImage && !string.IsNullOrEmpty(capturedEntry.ImageCachePath))
                 {
                     cardBorder.MouseRightButtonDown += (s, e) =>
                     {
-                        OpenImagePreview(cardBorder, capturedEntry.ImageBytes, capturedEntry.ImageWidth, capturedEntry.ImageHeight);
+                        OpenImagePreview(cardBorder, capturedEntry.ImageCachePath!, capturedEntry.ImageWidth, capturedEntry.ImageHeight);
                         e.Handled = true;
                     };
                     cardBorder.MouseRightButtonUp += (s, e) =>
@@ -548,9 +594,10 @@ namespace Niobe
             !string.IsNullOrWhiteSpace(text) &&
             (text.Trim().Length > 60 || text.IndexOf('\n') >= 0 || text.IndexOf('\r') >= 0);
 
-        private void OpenImagePreview(UIElement sourceEl, byte[] imageBytes, int width, int height)
+        private void OpenImagePreview(UIElement sourceEl, string imagePath, int width, int height)
         {
-            var bmp = ClipboardHistoryService.DecodeBitmapFromBytes(imageBytes);
+            int decodeW = width > 1280 ? 1280 : 0;
+            var bmp = ClipboardHistoryService.DecodeBitmapFromFile(imagePath, decodeW);
             if (bmp == null) return;
 
             _collapseDebounceTimer.Stop();
@@ -594,6 +641,7 @@ namespace Niobe
             }
 
             _imagePreviewWindow?.HidePreview();
+            _imagePreviewWindow?.ClearContent();
 
             if (!_isPinned && _isExpanded && !PillBorder.IsMouseOver)
             {

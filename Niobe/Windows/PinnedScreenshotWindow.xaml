@@ -23,9 +23,6 @@
                 BorderThickness="1.5"
                 ClipToBounds="True"
                 SnapsToDevicePixels="True">
-            <Border.Effect>
-                <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="4" Opacity="0.82"/>
-            </Border.Effect>
 
             <Grid>
                 <Image x:Name="PinnedImage"

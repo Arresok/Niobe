@@ -28,9 +28,6 @@
         <Border.RenderTransform>
             <ScaleTransform x:Name="PreviewScale" ScaleX="1" ScaleY="1"/>
         </Border.RenderTransform>
-        <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="32" ShadowDepth="6" Opacity="0.9"/>
-        </Border.Effect>
 
         <Grid>
             <Grid.RowDefinitions>

@@ -57,6 +57,7 @@ namespace Niobe.Windows
         private readonly int _virtTopPx;
         private readonly int _virtWidthPx;
         private readonly int _virtHeightPx;
+        private HwndSource? _hwndSource;
         private BitmapSource? _frozenBitmap;
 
         private double _dpiScaleX = 1.0;
@@ -78,6 +79,10 @@ namespace Niobe.Windows
         private Polyline? _activePolyline;
         private Grid? _activeArrowGrid;
         private DateTime _lastInnerClickUtc = DateTime.MinValue;
+        private bool _selectionVisualDirty = false;
+        private bool _renderHookAttached = false;
+        private int _lastBadgeW = -1;
+        private int _lastBadgeH = -1;
 
         public CaptureOverlayResult Result { get; private set; } = new() { Action = CaptureOverlayAction.Cancelled };
 
@@ -96,16 +101,18 @@ namespace Niobe.Windows
                 _ => accentColor
             };
 
-            _virtLeftPx = Win32.GetSystemMetrics(Win32.SM_XVIRTUALSCREEN);
-            _virtTopPx = Win32.GetSystemMetrics(Win32.SM_YVIRTUALSCREEN);
-            _virtWidthPx = Math.Max(1, Win32.GetSystemMetrics(Win32.SM_CXVIRTUALSCREEN));
-            _virtHeightPx = Math.Max(1, Win32.GetSystemMetrics(Win32.SM_CYVIRTUALSCREEN));
+            Win32.RECT virt = Win32.GetVirtualScreenBounds();
+            _virtLeftPx = virt.Left;
+            _virtTopPx = virt.Top;
+            _virtWidthPx = virt.Width;
+            _virtHeightPx = virt.Height;
 
             CaptureVirtualDesktop();
             ApplyModeChrome();
 
             SourceInitialized += OnSourceInitialized;
             Loaded += OnLoaded;
+            SizeChanged += OnOverlaySizeChanged;
         }
 
         private void CaptureVirtualDesktop()
@@ -157,10 +164,63 @@ namespace Niobe.Windows
             };
         }
 
+        private IntPtr OverlayWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg == Win32.WM_GETMINMAXINFO && lParam != IntPtr.Zero)
+            {
+                var mmi = System.Runtime.InteropServices.Marshal.PtrToStructure<Win32.MINMAXINFO>(lParam);
+                mmi.ptMaxPosition.X = _virtLeftPx;
+                mmi.ptMaxPosition.Y = _virtTopPx;
+                mmi.ptMaxSize.X = _virtWidthPx + 256;
+                mmi.ptMaxSize.Y = _virtHeightPx + 256;
+                mmi.ptMaxTrackSize.X = _virtWidthPx + 256;
+                mmi.ptMaxTrackSize.Y = _virtHeightPx + 256;
+                System.Runtime.InteropServices.Marshal.StructureToPtr(mmi, lParam, true);
+                handled = true;
+            }
+            else if (msg == Win32.WM_DPICHANGED)
+            {
+                Win32.SetWindowPos(hwnd, Win32.HWND_TOPMOST,
+                    _virtLeftPx, _virtTopPx, _virtWidthPx, _virtHeightPx,
+                    Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                handled = true;
+            }
+            return IntPtr.Zero;
+        }
+
+        private void OnOverlaySizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            if (ActualWidth > 0 && ActualHeight > 0)
+            {
+                _canvasWidthDip = ActualWidth;
+                _canvasHeightDip = ActualHeight;
+                UpdateDimGeometry();
+            }
+        }
+
+        private (double scaleX, double scaleY) GetEffectiveScale()
+        {
+            double wDip = _canvasWidthDip > 0 ? _canvasWidthDip : (_virtWidthPx / Math.Max(0.5, _dpiScaleX));
+            double hDip = _canvasHeightDip > 0 ? _canvasHeightDip : (_virtHeightPx / Math.Max(0.5, _dpiScaleY));
+            double sx = _frozenBitmap != null && wDip > 0 ? _frozenBitmap.PixelWidth / wDip : _dpiScaleX;
+            double sy = _frozenBitmap != null && hDip > 0 ? _frozenBitmap.PixelHeight / hDip : _dpiScaleY;
+            return (sx > 0 ? sx : 1.0, sy > 0 ? sy : 1.0);
+        }
+
         private void OnSourceInitialized(object? sender, EventArgs e)
         {
             var hwnd = new WindowInteropHelper(this).Handle;
             if (hwnd == IntPtr.Zero) return;
+
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            if (_hwndSource != null)
+            {
+                if (_hwndSource.CompositionTarget != null)
+                {
+                    _hwndSource.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.Default;
+                }
+                _hwndSource.AddHook(OverlayWndProc);
+            }
 
             var source = PresentationSource.FromVisual(this);
             if (source?.CompositionTarget != null)
@@ -170,30 +230,93 @@ namespace Niobe.Windows
                 _dpiScaleY = m.M22 > 0 ? m.M22 : 1.0;
             }
 
-            _canvasWidthDip = _virtWidthPx / _dpiScaleX;
-            _canvasHeightDip = _virtHeightPx / _dpiScaleY;
+            Left = _virtLeftPx / _dpiScaleX;
+            Top = _virtTopPx / _dpiScaleY;
+            Width = _virtWidthPx / _dpiScaleX;
+            Height = _virtHeightPx / _dpiScaleY;
+            _canvasWidthDip = Width;
+            _canvasHeightDip = Height;
 
             Win32.SetWindowPos(hwnd, Win32.HWND_TOPMOST,
                 _virtLeftPx, _virtTopPx, _virtWidthPx, _virtHeightPx,
-                Win32.SWP_SHOWWINDOW);
+                Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
         }
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
-            if (_canvasWidthDip <= 0) _canvasWidthDip = ActualWidth;
-            if (_canvasHeightDip <= 0) _canvasHeightDip = ActualHeight;
+            var source = PresentationSource.FromVisual(this);
+            if (source?.CompositionTarget != null)
+            {
+                var m = source.CompositionTarget.TransformToDevice;
+                _dpiScaleX = m.M11 > 0 ? m.M11 : 1.0;
+                _dpiScaleY = m.M22 > 0 ? m.M22 : 1.0;
+            }
+
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                Win32.SetWindowPos(hwnd, Win32.HWND_TOPMOST,
+                    _virtLeftPx, _virtTopPx, _virtWidthPx, _virtHeightPx,
+                    Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
+            }
+
+            _canvasWidthDip = ActualWidth > 0 ? ActualWidth : (_virtWidthPx / Math.Max(0.5, _dpiScaleX));
+            _canvasHeightDip = ActualHeight > 0 ? ActualHeight : (_virtHeightPx / Math.Max(0.5, _dpiScaleY));
 
             Activate();
             Focus();
 
             HintBanner.UpdateLayout();
-            double primaryWidthDip = SystemParameters.PrimaryScreenWidth;
-            double primaryOriginX = Math.Max(0, -_virtLeftPx / _dpiScaleX);
-            double hintLeft = primaryOriginX + Math.Max(16, (primaryWidthDip - HintBanner.ActualWidth) / 2.0);
-            Canvas.SetLeft(HintBanner, hintLeft);
-            Canvas.SetTop(HintBanner, 24);
+            var (sx, sy) = GetEffectiveScale();
+            var monitors = Win32.GetMonitors();
+            Win32.MonitorDisplayInfo? activeMon = null;
+            if (Win32.GetCursorPos(out var cur))
+            {
+                activeMon = monitors.Find(m =>
+                    cur.X >= m.Bounds.Left && cur.X < m.Bounds.Right &&
+                    cur.Y >= m.Bounds.Top && cur.Y < m.Bounds.Bottom);
+            }
+            activeMon ??= monitors.Find(m => m.IsPrimary) ?? (monitors.Count > 0 ? monitors[0] : null);
+
+            double hintLeft;
+            double hintTop = 24;
+            if (activeMon != null)
+            {
+                double monLeftDip = (activeMon.Bounds.Left - _virtLeftPx) / sx;
+                double monTopDip = (activeMon.Bounds.Top - _virtTopPx) / sy;
+                double monWidthDip = activeMon.Bounds.Width / sx;
+                hintLeft = monLeftDip + (monWidthDip - HintBanner.ActualWidth) / 2.0;
+                hintTop = monTopDip + 24;
+            }
+            else
+            {
+                double primaryWidthDip = SystemParameters.PrimaryScreenWidth;
+                double primaryOriginX = Math.Max(0, -_virtLeftPx / sx);
+                hintLeft = primaryOriginX + (primaryWidthDip - HintBanner.ActualWidth) / 2.0;
+            }
+
+            double maxHintLeft = Math.Max(16, _canvasWidthDip - HintBanner.ActualWidth - 16);
+            Canvas.SetLeft(HintBanner, Math.Clamp(hintLeft, 16, maxHintLeft));
+            Canvas.SetTop(HintBanner, Math.Clamp(hintTop, 12, Math.Max(12, _canvasHeightDip - HintBanner.ActualHeight - 12)));
 
             UpdateDimGeometry();
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                var h = new WindowInteropHelper(this).Handle;
+                if (h != IntPtr.Zero)
+                {
+                    Win32.SetWindowPos(h, Win32.HWND_TOPMOST,
+                        _virtLeftPx, _virtTopPx, _virtWidthPx, _virtHeightPx,
+                        Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER);
+                }
+                if (ActualWidth > 0 && ActualHeight > 0)
+                {
+                    _canvasWidthDip = ActualWidth;
+                    _canvasHeightDip = ActualHeight;
+                    UpdateDimGeometry();
+                }
+            }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
         private void UpdateDimGeometry()
@@ -270,9 +393,15 @@ namespace Niobe.Windows
                 AnnotationCanvas.Clip = null;
             }
 
-            int physW = Math.Max(1, (int)Math.Round(_selectionRect.Width * _dpiScaleX));
-            int physH = Math.Max(1, (int)Math.Round(_selectionRect.Height * _dpiScaleY));
-            SizeBadgeText.Text = $"{physW} × {physH}";
+            var (sx, sy) = GetEffectiveScale();
+            int physW = Math.Max(1, (int)Math.Round(_selectionRect.Width * sx));
+            int physH = Math.Max(1, (int)Math.Round(_selectionRect.Height * sy));
+            if (physW != _lastBadgeW || physH != _lastBadgeH)
+            {
+                _lastBadgeW = physW;
+                _lastBadgeH = physH;
+                SizeBadgeText.Text = $"{physW} × {physH}";
+            }
             SizeBadgeBorder.Visibility = Visibility.Visible;
 
             double badgeW = SizeBadgeBorder.ActualWidth > 0 ? SizeBadgeBorder.ActualWidth : 80.0;
@@ -297,19 +426,29 @@ namespace Niobe.Windows
             if (showToolbarAndHandles && _mode == CaptureOverlayMode.Region)
             {
                 ActionToolbarBorder.Visibility = Visibility.Visible;
+                ActionToolbarBorder.Measure(new System.Windows.Size(double.PositiveInfinity, double.PositiveInfinity));
                 ActionToolbarBorder.UpdateLayout();
-                double tbW = ActionToolbarBorder.ActualWidth;
-                double tbH = ActionToolbarBorder.ActualHeight;
+                double tbW = ActionToolbarBorder.ActualWidth > 10
+                    ? ActionToolbarBorder.ActualWidth
+                    : (ActionToolbarBorder.DesiredSize.Width > 10 ? ActionToolbarBorder.DesiredSize.Width : 440.0);
+                double tbH = ActionToolbarBorder.ActualHeight > 10
+                    ? ActionToolbarBorder.ActualHeight
+                    : (ActionToolbarBorder.DesiredSize.Height > 10 ? ActionToolbarBorder.DesiredSize.Height : 38.0);
 
-                double tbLeft = Math.Clamp(_selectionRect.Right - tbW, 8, Math.Max(8, _canvasWidthDip - tbW - 8));
+                var monDip = GetMonitorDipBoundsForPoint(
+                    new Point((_selectionRect.Left + _selectionRect.Right) * 0.5, (_selectionRect.Top + _selectionRect.Bottom) * 0.5),
+                    sx, sy);
+
+                double maxTbLeft = Math.Max(monDip.Left + 8, monDip.Right - tbW - 8);
+                double tbLeft = Math.Clamp(_selectionRect.Right - tbW, monDip.Left + 8, maxTbLeft);
                 double tbTop = _selectionRect.Bottom + 8;
-                if (tbTop + tbH > _canvasHeightDip - 8)
+                if (tbTop + tbH > monDip.Bottom - 8)
                 {
                     tbTop = _selectionRect.Top - tbH - 8;
-                    if (tbTop < 8)
+                    if (tbTop < monDip.Top + 8)
                     {
-                        tbTop = Math.Max(8, _selectionRect.Bottom - tbH - 8);
-                        tbLeft = Math.Max(8, _selectionRect.Right - tbW - 8);
+                        double maxTbTop = Math.Max(monDip.Top + 8, monDip.Bottom - tbH - 8);
+                        tbTop = Math.Clamp(_selectionRect.Bottom - tbH - 8, monDip.Top + 8, maxTbTop);
                     }
                 }
 
@@ -320,6 +459,34 @@ namespace Niobe.Windows
             {
                 ActionToolbarBorder.Visibility = Visibility.Collapsed;
             }
+        }
+
+        private Rect GetMonitorDipBoundsForPoint(Point dipPoint, double sx, double sy)
+        {
+            double fullW = Math.Max(1.0, _canvasWidthDip);
+            double fullH = Math.Max(1.0, _canvasHeightDip);
+            try
+            {
+                int physX = _virtLeftPx + (int)Math.Round(dipPoint.X * sx);
+                int physY = _virtTopPx + (int)Math.Round(dipPoint.Y * sy);
+                var monitors = Win32.GetMonitors();
+                var mon = monitors.Find(m =>
+                    physX >= m.Bounds.Left && physX < m.Bounds.Right &&
+                    physY >= m.Bounds.Top && physY < m.Bounds.Bottom)
+                    ?? monitors.Find(m => m.IsPrimary)
+                    ?? (monitors.Count > 0 ? monitors[0] : null);
+
+                if (mon != null)
+                {
+                    double l = Math.Clamp((mon.Bounds.Left - _virtLeftPx) / sx, 0, fullW);
+                    double t = Math.Clamp((mon.Bounds.Top - _virtTopPx) / sy, 0, fullH);
+                    double r = Math.Clamp((mon.Bounds.Right - _virtLeftPx) / sx, l + 1, fullW);
+                    double b = Math.Clamp((mon.Bounds.Bottom - _virtTopPx) / sy, t + 1, fullH);
+                    return new Rect(new Point(l, t), new Point(r, b));
+                }
+            }
+            catch { }
+            return new Rect(0, 0, fullW, fullH);
         }
 
         private void SetHandlesVisibility(Visibility vis)
@@ -488,6 +655,33 @@ namespace Niobe.Windows
             e.Handled = true;
         }
 
+        private void EnsureRenderHook()
+        {
+            if (_renderHookAttached) return;
+            CompositionTarget.Rendering += OnOverlayRenderFrame;
+            _renderHookAttached = true;
+        }
+
+        private void DetachRenderHook()
+        {
+            if (!_renderHookAttached) return;
+            CompositionTarget.Rendering -= OnOverlayRenderFrame;
+            _renderHookAttached = false;
+        }
+
+        private void OnOverlayRenderFrame(object? sender, EventArgs e)
+        {
+            if (_selectionVisualDirty)
+            {
+                _selectionVisualDirty = false;
+                UpdateSelectionVisuals(false);
+            }
+            else if (_dragMode == DragMode.None)
+            {
+                DetachRenderHook();
+            }
+        }
+
         private void Overlay_MouseMove(object sender, MouseEventArgs e)
         {
             Point p = e.GetPosition(SelectionUiCanvas);
@@ -502,7 +696,8 @@ namespace Niobe.Windows
             if (_dragMode == DragMode.NewSelection)
             {
                 _selectionRect = new Rect(_dragStart, p);
-                UpdateSelectionVisuals(false);
+                _selectionVisualDirty = true;
+                EnsureRenderHook();
             }
             else if (_dragMode == DragMode.MoveSelection)
             {
@@ -515,7 +710,8 @@ namespace Niobe.Windows
                 double shiftY = newTop - _selectionRect.Top;
                 _selectionRect = new Rect(newLeft, newTop, _initialSelectionAtDrag.Width, _initialSelectionAtDrag.Height);
                 ShiftAnnotations(shiftX, shiftY);
-                UpdateSelectionVisuals(false);
+                _selectionVisualDirty = true;
+                EnsureRenderHook();
             }
             else if (_dragMode == DragMode.ResizeHandle)
             {
@@ -530,7 +726,8 @@ namespace Niobe.Windows
                 if (_activeHandle.Contains('S')) b = Math.Max(p.Y, t + 16);
 
                 _selectionRect = new Rect(new Point(l, t), new Point(r, b));
-                UpdateSelectionVisuals(false);
+                _selectionVisualDirty = true;
+                EnsureRenderHook();
             }
             else if (_dragMode == DragMode.Drawing)
             {
@@ -538,23 +735,30 @@ namespace Niobe.Windows
             }
         }
 
-        private void Overlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        private void FinalizeSelectionAfterDrag(Point? releasePoint = null)
         {
-            if (_dragMode == DragMode.None) return;
+            DetachRenderHook();
+            _selectionVisualDirty = false;
 
-            if (Mouse.Captured == this)
-                Mouse.Capture(null);
+            DragMode finishedMode = _dragMode;
+            _dragMode = DragMode.None;
 
-            if (_dragMode == DragMode.Drawing)
+            if (finishedMode == DragMode.Drawing)
             {
-                FinishAnnotationDraw(e.GetPosition(SelectionUiCanvas));
-                _dragMode = DragMode.None;
+                FinishAnnotationDraw(releasePoint ?? Mouse.GetPosition(SelectionUiCanvas));
                 UpdateSelectionVisuals(true);
-                e.Handled = true;
+                SelectionUiCanvas.InvalidateVisual();
+                InvalidateVisual();
                 return;
             }
 
-            _dragMode = DragMode.None;
+            if (finishedMode == DragMode.NewSelection && releasePoint.HasValue)
+            {
+                Point clamped = new(
+                    Math.Clamp(releasePoint.Value.X, 0, _canvasWidthDip),
+                    Math.Clamp(releasePoint.Value.Y, 0, _canvasHeightDip));
+                _selectionRect = new Rect(_dragStart, clamped);
+            }
 
             double minSize = _mode == CaptureOverlayMode.RecordRegion ? 20.0 : 6.0;
             if (_selectionRect.Width < minSize || _selectionRect.Height < minSize)
@@ -563,6 +767,7 @@ namespace Niobe.Windows
                 _selectionRect = Rect.Empty;
                 HintBanner.Visibility = Visibility.Visible;
                 UpdateSelectionVisuals(false);
+                SelectionUiCanvas.InvalidateVisual();
                 return;
             }
 
@@ -579,6 +784,43 @@ namespace Niobe.Windows
             }
 
             UpdateSelectionVisuals(true);
+            SelectionUiCanvas.InvalidateVisual();
+            InvalidateVisual();
+
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_hasSelection && _dragMode == DragMode.None && _mode == CaptureOverlayMode.Region)
+                {
+                    UpdateSelectionVisuals(true);
+                    SelectionUiCanvas.InvalidateVisual();
+                }
+            }), System.Windows.Threading.DispatcherPriority.Render);
+        }
+
+        private void Overlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        {
+            if (_dragMode == DragMode.None) return;
+
+            Point releasePos = e.GetPosition(SelectionUiCanvas);
+            if (Mouse.Captured == this)
+                Mouse.Capture(null);
+
+            if (_dragMode == DragMode.Drawing)
+            {
+                FinalizeSelectionAfterDrag(releasePos);
+                e.Handled = true;
+                return;
+            }
+
+            FinalizeSelectionAfterDrag(releasePos);
+        }
+
+        private void Overlay_LostMouseCapture(object sender, MouseEventArgs e)
+        {
+            if (_dragMode != DragMode.None && (Win32.GetAsyncKeyState(Win32.VK_LBUTTON) & 0x8000) == 0)
+            {
+                FinalizeSelectionAfterDrag();
+            }
         }
 
         private void Overlay_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -907,10 +1149,11 @@ namespace Niobe.Windows
         {
             if (_frozenBitmap == null) return Int32Rect.Empty;
 
-            int x = (int)Math.Round(dipRect.Left * _dpiScaleX);
-            int y = (int)Math.Round(dipRect.Top * _dpiScaleY);
-            int w = (int)Math.Round(dipRect.Width * _dpiScaleX);
-            int h = (int)Math.Round(dipRect.Height * _dpiScaleY);
+            var (sx, sy) = GetEffectiveScale();
+            int x = (int)Math.Round(dipRect.Left * sx);
+            int y = (int)Math.Round(dipRect.Top * sy);
+            int w = (int)Math.Round(dipRect.Width * sx);
+            int h = (int)Math.Round(dipRect.Height * sy);
 
             x = Math.Clamp(x, 0, Math.Max(0, _frozenBitmap.PixelWidth - 2));
             y = Math.Clamp(y, 0, Math.Max(0, _frozenBitmap.PixelHeight - 2));
@@ -959,56 +1202,84 @@ namespace Niobe.Windows
                 return;
             }
 
-            Int32Rect physLocalRect = DipRectToPhysicalRect(_selectionRect);
-            Int32Rect desktopPhysRect = new(
-                _virtLeftPx + physLocalRect.X,
-                _virtTopPx + physLocalRect.Y,
-                physLocalRect.Width,
-                physLocalRect.Height);
-
-            double screenOriginDipX = _virtLeftPx / _dpiScaleX;
-            double screenOriginDipY = _virtTopPx / _dpiScaleY;
-            Rect desktopDipBounds = new(
-                screenOriginDipX + _selectionRect.Left,
-                screenOriginDipY + _selectionRect.Top,
-                _selectionRect.Width,
-                _selectionRect.Height);
-
-            BitmapSource? finalBmp = action == CaptureOverlayAction.Record
-                ? null
-                : BuildFinalAnnotatedBitmap(physLocalRect);
-
-            string? savedPath = null;
-            if (action == CaptureOverlayAction.Saved && finalBmp != null)
+            try
             {
-                try
+                Int32Rect physLocalRect = DipRectToPhysicalRect(_selectionRect);
+                Int32Rect desktopPhysRect = new(
+                    _virtLeftPx + physLocalRect.X,
+                    _virtTopPx + physLocalRect.Y,
+                    physLocalRect.Width,
+                    physLocalRect.Height);
+
+                var (sx, sy) = GetEffectiveScale();
+                double screenOriginDipX = _virtLeftPx / sx;
+                double screenOriginDipY = _virtTopPx / sy;
+                Rect desktopDipBounds = new(
+                    screenOriginDipX + _selectionRect.Left,
+                    screenOriginDipY + _selectionRect.Top,
+                    _selectionRect.Width,
+                    _selectionRect.Height);
+
+                BitmapSource? finalBmp = action == CaptureOverlayAction.Record
+                    ? null
+                    : BuildFinalAnnotatedBitmap(physLocalRect);
+
+                string? savedPath = null;
+                if (action == CaptureOverlayAction.Saved && finalBmp != null)
                 {
-                    Directory.CreateDirectory(_screenshotsFolder);
-                    savedPath = Path.Combine(_screenshotsFolder, $"Снимок экрана {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
-                    var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(finalBmp));
-                    using var fs = File.Create(savedPath);
-                    enc.Save(fs);
+                    try
+                    {
+                        Directory.CreateDirectory(_screenshotsFolder);
+                        savedPath = Path.Combine(_screenshotsFolder, $"Снимок экрана {DateTime.Now:yyyy-MM-dd HH.mm.ss}.png");
+                        var enc = new PngBitmapEncoder();
+                        enc.Frames.Add(BitmapFrame.Create(finalBmp));
+                        using var fs = File.Create(savedPath);
+                        enc.Save(fs);
+                    }
+                    catch { }
                 }
-                catch { }
+
+                Result = new CaptureOverlayResult
+                {
+                    Action = action,
+                    CroppedBitmap = finalBmp,
+                    SelectedDipBounds = desktopDipBounds,
+                    SelectedPhysicalRect = desktopPhysRect,
+                    SavedFilePath = savedPath
+                };
             }
-
-            Result = new CaptureOverlayResult
+            catch
             {
-                Action = action,
-                CroppedBitmap = finalBmp,
-                SelectedDipBounds = desktopDipBounds,
-                SelectedPhysicalRect = desktopPhysRect,
-                SavedFilePath = savedPath
-            };
-
-            Close();
+                Result = new CaptureOverlayResult { Action = CaptureOverlayAction.Cancelled };
+            }
+            finally
+            {
+                Hide();
+                try { Close(); } catch { }
+            }
         }
 
         private void CancelAndClose()
         {
             Result = new CaptureOverlayResult { Action = CaptureOverlayAction.Cancelled };
-            Close();
+            Hide();
+            try { Close(); } catch { }
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            DetachRenderHook();
+            try { _hwndSource?.RemoveHook(OverlayWndProc); } catch { }
+            _hwndSource = null;
+            if (Mouse.Captured == this)
+            {
+                Mouse.Capture(null);
+            }
+            FrozenScreenImage.Source = null;
+            _frozenBitmap = null;
+            AnnotationCanvas.Children.Clear();
+            _undoStack.Clear();
+            base.OnClosed(e);
         }
 
         private void ActionCopy_Click(object sender, RoutedEventArgs e) => CommitResult(CaptureOverlayAction.Copied);

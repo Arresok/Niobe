@@ -40,6 +40,7 @@ namespace Niobe
         private readonly DispatcherTimer _expandedTitleMarqueeDebounceTimer = new();
         private readonly DispatcherTimer _fullscreenWatchdogTimer = new();
         private readonly DispatcherTimer _previewReleaseTimer = new();
+        private readonly DispatcherTimer _idleTrimTimer = new();
         private DispatcherTimer? _hideTimer;
         private DispatcherTimer? _errorBannerTimer;
 
@@ -61,6 +62,7 @@ namespace Niobe
         private bool _hasTrackCover = false;
         private bool _isSnippingActive = false;
         private bool _isHiddenForCapture = false;
+        private bool _isCaptureInProgress = false;
         private bool _isFolderDialogOpen = false;
         private bool _isRecording = false;
         private bool _isDraggingProgressBar = false;
@@ -68,11 +70,18 @@ namespace Niobe
         private bool _isWindowBarMode = false;
         private bool _isInternalVolumeUpdate = true;
         private bool _suppressNextVKeyUp = false;
+        private bool _suppressNextSKeyUp = false;
+        private bool _screenshotHotKeyRegistered = false;
+        private DateTime _lastScreenshotTriggerUtc = DateTime.MinValue;
         private bool _isImagePreviewOpen = false;
         private bool _isDraggingExternalFile = false;
+        private bool _isContextMenuOpen = false;
         private bool _clipboardDirty = true;
         private bool _waveStaticApplied = false;
         private bool _shimmerStaticApplied = false;
+        private bool _isRenderLoopAttached = false;
+        private DateTime _lastMemoryTrimUtc = DateTime.MinValue;
+        private readonly System.Text.StringBuilder _enumClassBuf = new(256);
         private double _lastRenderTime = -1;
         private string _lastClockText = "";
         private ulong _prevCpuIdle;
@@ -153,21 +162,31 @@ namespace Niobe
             Loaded += MainWindow_Loaded;
             Closed += MainWindow_Closed;
 
-            _clockTimer.Interval = TimeSpan.FromSeconds(1);
+            _clockTimer.Interval = TimeSpan.FromSeconds(2);
             _clockTimer.Tick += (s, e) => UpdateClock();
             _clockTimer.Start();
 
-            _topmostWatchdogTimer.Interval = TimeSpan.FromSeconds(1);
+            _topmostWatchdogTimer.Interval = TimeSpan.FromSeconds(3);
             _topmostWatchdogTimer.Tick += (s, e) => EnsureTopmost();
             _topmostWatchdogTimer.Start();
 
-            _snippingWatchdogTimer.Interval = TimeSpan.FromMilliseconds(150);
+            _snippingWatchdogTimer.Interval = TimeSpan.FromMilliseconds(400);
             _snippingWatchdogTimer.Tick += SnippingWatchdogTimer_Tick;
             _snippingWatchdogTimer.Start();
 
-            _playbackTimelineTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _playbackTimelineTimer.Interval = TimeSpan.FromMilliseconds(500);
             _playbackTimelineTimer.Tick += PlaybackTimelineTimer_Tick;
-            _playbackTimelineTimer.Start();
+
+            _idleTrimTimer.Interval = TimeSpan.FromSeconds(10);
+            _idleTrimTimer.Tick += (s, e) =>
+            {
+                _idleTrimTimer.Stop();
+                if (!_isExpanded && !_isImagePreviewOpen && (DateTime.UtcNow - _lastMemoryTrimUtc).TotalSeconds >= 25)
+                {
+                    _lastMemoryTrimUtc = DateTime.UtcNow;
+                    _ = System.Threading.Tasks.Task.Run(Win32.TrimWorkingSet);
+                }
+            };
 
             _trackToastTimer.Interval = TimeSpan.FromSeconds(4.5);
             _trackToastTimer.Tick += (s, e) =>
@@ -197,7 +216,7 @@ namespace Niobe
             _collapseDebounceTimer.Tick += (s, e) =>
             {
                 _collapseDebounceTimer.Stop();
-                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile)
+                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile && !_isContextMenuOpen)
                 {
                     CollapseNiobe();
                 }
@@ -212,7 +231,7 @@ namespace Niobe
                 }
             };
 
-            _fullscreenWatchdogTimer.Interval = TimeSpan.FromMilliseconds(250);
+            _fullscreenWatchdogTimer.Interval = TimeSpan.FromMilliseconds(500);
             _fullscreenWatchdogTimer.Tick += FullscreenWatchdogTimer_Tick;
             _fullscreenWatchdogTimer.Start();
 
@@ -225,23 +244,35 @@ namespace Niobe
             Win32.SetNoActivate(_hWnd);
             Win32.SetWindowDisplayAffinity(_hWnd, Win32.WDA_NONE);
 
-            Win32.RegisterHotKey(_hWnd, HOTKEY_ID, Win32.MOD_CONTROL | Win32.MOD_ALT, Win32.VK_I);
-            Win32.RegisterHotKey(_hWnd, HOTKEY_SCREENSHOT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT, Win32.VK_S);
-            Win32.RegisterHotKey(_hWnd, HOTKEY_SHIFT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT | Win32.MOD_NOREPEAT, Win32.VK_I);
-
-            HwndSource.FromHwnd(_hWnd)?.AddHook(WndProc);
-
-            Win32.AddClipboardFormatListener(_hWnd);
-            _clipboardService.HistoryUpdated += (s, args) => Dispatcher.BeginInvoke(OnClipboardHistoryUpdated);
-            _ = _clipboardService.InitializeAsync();
-
             _keyboardHookProc = KeyboardHookCallback;
             using (var curProcess = Process.GetCurrentProcess())
             using (var curModule = curProcess.MainModule)
             {
                 IntPtr modHandle = curModule != null ? Win32.GetModuleHandle(curModule.ModuleName) : IntPtr.Zero;
                 _keyboardHookId = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, _keyboardHookProc, modHandle, 0);
+                if (_keyboardHookId == IntPtr.Zero)
+                {
+                    _keyboardHookId = Win32.SetWindowsHookEx(Win32.WH_KEYBOARD_LL, _keyboardHookProc, IntPtr.Zero, 0);
+                }
             }
+
+            Win32.RegisterHotKey(_hWnd, HOTKEY_ID, Win32.MOD_CONTROL | Win32.MOD_ALT, Win32.VK_I);
+            Win32.RegisterHotKey(_hWnd, HOTKEY_SHIFT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT | Win32.MOD_NOREPEAT, Win32.VK_I);
+            _screenshotHotKeyRegistered = Win32.RegisterHotKey(_hWnd, HOTKEY_SCREENSHOT_ID, Win32.MOD_CONTROL | Win32.MOD_SHIFT | Win32.MOD_NOREPEAT, Win32.VK_S);
+
+            var mainHwndSource = HwndSource.FromHwnd(_hWnd);
+            if (mainHwndSource != null)
+            {
+                if (mainHwndSource.CompositionTarget != null)
+                {
+                    mainHwndSource.CompositionTarget.RenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+                }
+                mainHwndSource.AddHook(WndProc);
+            }
+
+            Win32.AddClipboardFormatListener(_hWnd);
+            _clipboardService.HistoryUpdated += (s, args) => Dispatcher.BeginInvoke(OnClipboardHistoryUpdated);
+            _ = _clipboardService.InitializeAsync();
 
             PositionWindowOnSelectedMonitor();
         }
@@ -326,8 +357,8 @@ namespace Niobe
                 _currentHeights[i] = _waveBars[i].Height;
             }
 
-            _animStopwatch.Start();
-            CompositionTarget.Rendering += OnCompositionRendering;
+            UpdateRenderLoopState();
+            _idleTrimTimer.Start();
 
             _ = InitializeMediaServiceAsync();
 
@@ -377,6 +408,16 @@ namespace Niobe
             // Reserved hook for status notifications
         }
 
+        private void TriggerScreenshotFromHotkey()
+        {
+            var now = DateTime.UtcNow;
+            if (_isCaptureInProgress || (now - _lastScreenshotTriggerUtc).TotalMilliseconds < 350)
+                return;
+
+            _lastScreenshotTriggerUtc = now;
+            _ = LaunchNiobeCaptureAsync(CaptureOverlayMode.Region);
+        }
+
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == Win32.WM_MOUSEACTIVATE && SettingsOverlay?.Visibility != Visibility.Visible)
@@ -404,10 +445,7 @@ namespace Niobe
                 }
                 else if (id == HOTKEY_SCREENSHOT_ID)
                 {
-                    if (string.Equals(_settings.CaptureProvider, "Windows", StringComparison.OrdinalIgnoreCase))
-                        _ = LaunchScreenClipHiddenAsync();
-                    else
-                        _ = LaunchNiobeCaptureAsync(CaptureOverlayMode.Region);
+                    TriggerScreenshotFromHotkey();
                     handled = true;
                 }
             }
@@ -466,7 +504,11 @@ namespace Niobe
         private void MainWindow_Closed(object? sender, EventArgs e)
         {
             SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-            CompositionTarget.Rendering -= OnCompositionRendering;
+            if (_isRenderLoopAttached)
+            {
+                CompositionTarget.Rendering -= OnCompositionRendering;
+                _isRenderLoopAttached = false;
+            }
 
             _animStopwatch.Stop();
             _clockTimer.Stop();
@@ -479,6 +521,7 @@ namespace Niobe
             _expandedTitleMarqueeDebounceTimer.Stop();
             _fullscreenWatchdogTimer.Stop();
             _previewReleaseTimer.Stop();
+            _idleTrimTimer.Stop();
             _hideTimer?.Stop();
             _errorBannerTimer?.Stop();
 

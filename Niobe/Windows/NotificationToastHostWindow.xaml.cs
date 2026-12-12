@@ -10,7 +10,6 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Niobe.Helpers;
@@ -124,14 +123,7 @@ namespace Niobe.Windows
                 ClipToBounds = true,
                 Opacity = 0.0,
                 RenderTransform = slideTransform,
-                SnapsToDevicePixels = true,
-                Effect = new DropShadowEffect
-                {
-                    Color = Colors.Black,
-                    BlurRadius = 24,
-                    ShadowDepth = 4,
-                    Opacity = _theme.IsLight ? 0.24 : 0.75
-                }
+                SnapsToDevicePixels = true
             };
 
             var outerGrid = new Grid();
@@ -612,14 +604,7 @@ namespace Niobe.Windows
                 ClipToBounds = true,
                 Opacity = 0.0,
                 RenderTransform = slideTransform,
-                SnapsToDevicePixels = true,
-                Effect = new DropShadowEffect
-                {
-                    Color = Colors.Black,
-                    BlurRadius = 24,
-                    ShadowDepth = 4,
-                    Opacity = _theme.IsLight ? 0.24 : 0.75
-                }
+                SnapsToDevicePixels = true
             };
 
             var outerGrid = new Grid();

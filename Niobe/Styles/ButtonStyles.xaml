@@ -46,16 +46,19 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="9">
+                    <Border x:Name="border" Background="{TemplateBinding Background}"
+                            BorderBrush="Transparent" BorderThickness="1" CornerRadius="9">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeNavHoverBg}"/>
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ThemeTileBorder}"/>
                             <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
                             <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
+                            <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource ThemeTileBorder}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -113,10 +116,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="btnBorder" Property="Background" Value="#10FFFFFF"/>
+                            <Setter TargetName="btnBorder" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="btnBorder" Property="Background" Value="#1AFFFFFF"/>
+                            <Setter TargetName="btnBorder" Property="Background" Value="{DynamicResource ThemeInnerBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -141,10 +144,10 @@
         </Setter>
     </Style>
 
-    <!-- Main Solid White Circular Play Button -->
+    <!-- Main Theme-Contrast Circular Play Button -->
     <Style x:Key="WhitePlayButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="#FFFFFF"/>
-        <Setter Property="Foreground" Value="#000000"/>
+        <Setter Property="Background" Value="{DynamicResource ThemePlayBtnBg}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemePlayBtnFg}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Width" Value="38"/>
@@ -158,10 +161,10 @@
                     </Grid>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Fill" Value="#F2F2F2"/>
+                            <Setter TargetName="border" Property="Fill" Value="{DynamicResource ThemePlayBtnHoverBg}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Fill" Value="#D8D8D8"/>
+                            <Setter TargetName="border" Property="Fill" Value="{DynamicResource ThemePlayBtnPressedBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -169,10 +172,10 @@
         </Setter>
     </Style>
 
-    <!-- Skip Track Transparent Button Style -->
+    <!-- Skip Track Contrast Pill Button Style -->
     <Style x:Key="SkipTrackButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="Transparent"/>
-        <Setter Property="Foreground" Value="{DynamicResource ThemeTextSecondary}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemePlayerSkipFg}"/>
         <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Width" Value="32"/>
@@ -185,10 +188,10 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeNavHoverBg}"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemePlayerSkipHoverBg}"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeTileHoverBg}"/>
+                            <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemePlayerSkipPressedBg}"/>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
