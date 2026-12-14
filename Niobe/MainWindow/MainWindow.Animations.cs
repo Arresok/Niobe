@@ -627,6 +627,13 @@ namespace Niobe
             else ExpandNiobe();
         }
 
+        private void ApplyRootTopOffset()
+        {
+            if (RootLayoutGrid == null) return;
+            RootLayoutGrid.BeginAnimation(MarginProperty, null);
+            RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+        }
+
         public void ExpandNiobe()
         {
             if (_isExpanded) return;
@@ -639,6 +646,13 @@ namespace Niobe
             _trackToastTimer.Stop();
             _isToastActive = false;
             EnsureTopmost();
+            if (_activeTabIndex != 0 &&
+                _lastCollapsedUtc != DateTime.MinValue &&
+                (DateTime.UtcNow - _lastCollapsedUtc).TotalSeconds >= 30.0 &&
+                _lastTabSwitchUtc <= _lastCollapsedUtc)
+            {
+                SwitchTab(0);
+            }
             if (_activeTabIndex == 0)
             {
                 _mediaService.RefreshTimeline();
@@ -651,7 +665,7 @@ namespace Niobe
             UpdatePlaybackTimelineTimerState();
             UpdateRenderLoopState();
 
-            var duration = TimeSpan.FromMilliseconds(300);
+            var duration = TimeSpan.FromMilliseconds(310);
 
             bool isWinBar = IsIphoneBarActive;
             double fallbackW = isWinBar ? GetWindowBarWidth() : COMPACT_WIDTH;
@@ -659,13 +673,13 @@ namespace Niobe
             double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : fallbackW;
             double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : fallbackH;
 
-            RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+            ApplyRootTopOffset();
             ApplyPillThemeAppearance(isExpanded: true);
             PillBorder.ToolTip = null;
             PillBorder.Cursor = Cursors.Arrow;
 
-            var widthAnim = new DoubleAnimation(startWidth, _settings.ExpandedWidth, duration) { EasingFunction = FluidEaseOut };
-            var heightAnim = new DoubleAnimation(startHeight, _settings.ExpandedHeight, duration) { EasingFunction = FluidEaseOut };
+            var widthAnim = new DoubleAnimation(startWidth, _settings.ExpandedWidth, duration) { EasingFunction = SmoothDecelEase };
+            var heightAnim = new DoubleAnimation(startHeight, _settings.ExpandedHeight, duration) { EasingFunction = SmoothDecelEase };
 
             PillBorder.BeginAnimation(WidthProperty, widthAnim);
             PillBorder.BeginAnimation(HeightProperty, heightAnim);
@@ -677,14 +691,14 @@ namespace Niobe
 
             if (CompactView.Visibility == Visibility.Visible)
             {
-                var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
+                var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100)) { EasingFunction = FluidEaseOut };
                 fadeOut.Completed += (s, e) =>
                 {
                     if (!_isExpanded) return;
                     CompactView.Visibility = Visibility.Collapsed;
                     ExpandedView.Opacity = 0;
                     ExpandedView.Visibility = Visibility.Visible;
-                    ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                    ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190)) { EasingFunction = SmoothDecelEase });
                 };
                 CompactView.BeginAnimation(OpacityProperty, fadeOut);
             }
@@ -694,7 +708,7 @@ namespace Niobe
                 CompactView.Visibility = Visibility.Collapsed;
                 ExpandedView.Opacity = 0;
                 ExpandedView.Visibility = Visibility.Visible;
-                ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                ExpandedView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190)) { EasingFunction = SmoothDecelEase });
             }
         }
 
@@ -703,6 +717,7 @@ namespace Niobe
             if (!_isExpanded) return;
             CloseImagePreview();
             _isExpanded = false;
+            _lastCollapsedUtc = DateTime.UtcNow;
             _trackToastTimer.Stop();
             _isToastActive = false;
             UpdatePlaybackTimelineTimerState();
@@ -734,7 +749,8 @@ namespace Niobe
             _isWindowBarMode = _settings.DesktopOnlyPillMode && CheckHasOpenWindowsOnMonitor();
 
             ExpandedView.BeginAnimation(OpacityProperty, null);
-            var fadeOut = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(90));
+            double startExpOpacity = ExpandedView.Opacity > 0 ? ExpandedView.Opacity : 1.0;
+            var fadeOut = new DoubleAnimation(startExpOpacity, 0, TimeSpan.FromMilliseconds(130)) { EasingFunction = FluidEaseOut };
             fadeOut.Completed += (s, e) =>
             {
                 if (_isExpanded) return;
@@ -742,7 +758,7 @@ namespace Niobe
                 if (!IsIphoneBarActive && !(_isFullscreenMode && _settings.FullscreenMode == "Hide"))
                 {
                     CompactView.Visibility = Visibility.Visible;
-                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190)) { EasingFunction = SmoothDecelEase });
                 }
                 else
                 {
@@ -785,7 +801,7 @@ namespace Niobe
 
         private void ApplyIphoneBarLayout(bool animate = true)
         {
-            var duration = TimeSpan.FromMilliseconds(animate ? 240 : 0);
+            var duration = TimeSpan.FromMilliseconds(animate ? 320 : 0);
 
             if (CompactView != null)
             {
@@ -797,7 +813,8 @@ namespace Niobe
             var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
             var barCorner = new CornerRadius(IPHONE_BAR_HEIGHT / 2.0);
             double targetW = GetWindowBarWidth();
-            RootLayoutGrid.Margin = new Thickness(0, 4, 0, 0);
+
+            ApplyRootTopOffset();
             PillBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.PillBg);
             PillBorder.CornerRadius = barCorner;
             PillBorder.BorderThickness = new Thickness(1.0);
@@ -816,8 +833,8 @@ namespace Niobe
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetW;
                 double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : IPHONE_BAR_HEIGHT;
 
-                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, targetW, duration) { EasingFunction = FluidEaseOut });
-                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, IPHONE_BAR_HEIGHT, duration) { EasingFunction = FluidEaseOut });
+                PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startWidth, targetW, duration) { EasingFunction = SmoothDecelEase });
+                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, IPHONE_BAR_HEIGHT, duration) { EasingFunction = SmoothDecelEase });
             }
             else
             {
@@ -831,9 +848,8 @@ namespace Niobe
 
         private void ApplyNormalCompactLayout(bool animate = true)
         {
-            var duration = TimeSpan.FromMilliseconds(animate ? 280 : 0);
-
-            RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+            var duration = TimeSpan.FromMilliseconds(animate ? 320 : 0);
+            ApplyRootTopOffset();
 
             ApplyPillThemeAppearance(isExpanded: false);
             PillBorder.BorderThickness = new Thickness(1.2);
@@ -846,7 +862,7 @@ namespace Niobe
                 CompactView.Visibility = Visibility.Visible;
                 if (wasCollapsed && animate)
                 {
-                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)));
+                    CompactView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190)) { EasingFunction = SmoothDecelEase });
                 }
                 else
                 {
@@ -892,10 +908,10 @@ namespace Niobe
                 double startWidth = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : targetCompact;
                 double startHeight = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : targetH;
 
-                var widthAnim = new DoubleAnimation(startWidth, targetCompact, duration) { EasingFunction = FluidEaseOut };
+                var widthAnim = new DoubleAnimation(startWidth, targetCompact, duration) { EasingFunction = SmoothDecelEase };
                 widthAnim.Completed += (s, e) => UpdateMarqueeAnimation();
                 PillBorder.BeginAnimation(WidthProperty, widthAnim);
-                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, targetH, duration) { EasingFunction = FluidEaseOut });
+                PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startHeight, targetH, duration) { EasingFunction = SmoothDecelEase });
             }
             else
             {

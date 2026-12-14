@@ -1008,6 +1008,24 @@ namespace Niobe
             }
         }
 
+        private void OpenShelfFile(DropTrayFileItem item)
+        {
+            if (!File.Exists(item.FilePath))
+            {
+                ShowInfoBanner($"Файл не найден: {item.FileName}", isError: true, durationSeconds: 3.5);
+                return;
+            }
+
+            try
+            {
+                Process.Start(new ProcessStartInfo(item.FilePath) { UseShellExecute = true });
+            }
+            catch
+            {
+                ShowInfoBanner($"Не удалось открыть файл: {item.FileName}", isError: true, durationSeconds: 3.5);
+            }
+        }
+
         private void RenderShelfItems()
         {
             if (ShelfItemsPanel == null || ShelfEmptyState == null || ShelfItemsScroll == null || ShelfCountText == null)
@@ -1053,7 +1071,7 @@ namespace Niobe
                     Padding = new Thickness(10, 7, 10, 7),
                     Margin = new Thickness(0, 0, 0, 6),
                     Cursor = Cursors.Hand,
-                    ToolTip = "Потяните за карточку, чтобы перетащить файл в другое окно"
+                    ToolTip = "Двойной клик: открыть · Потяните, чтобы перетащить в другое окно"
                 };
 
                 card.MouseEnter += (s, e) =>
@@ -1069,6 +1087,14 @@ namespace Niobe
 
                 card.PreviewMouseLeftButtonDown += (s, e) =>
                 {
+                    if (e.ClickCount == 2)
+                    {
+                        _shelfDragCandidate = false;
+                        _shelfDragItem = null;
+                        e.Handled = true;
+                        OpenShelfFile(captured);
+                        return;
+                    }
                     _shelfDragStartPoint = e.GetPosition(null);
                     _shelfDragCandidate = true;
                     _shelfDragItem = captured;
@@ -1185,6 +1211,34 @@ namespace Niobe
                     };
                     actions.Children.Add(sendChip);
                 }
+
+                var openFileBtn = new Border
+                {
+                    Width = 24,
+                    Height = 24,
+                    Background = btnBg,
+                    BorderBrush = btnBorder,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 5, 0),
+                    ToolTip = "Открыть файл",
+                    Child = new TextBlock
+                    {
+                        Text = "\uE8A7",
+                        FontFamily = UiBrushes.FluentIconFont,
+                        Foreground = btnFg,
+                        FontSize = 10,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                openFileBtn.PreviewMouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _shelfDragCandidate = false;
+                    OpenShelfFile(captured);
+                };
+                actions.Children.Add(openFileBtn);
 
                 var openFolderBtn = new Border
                 {

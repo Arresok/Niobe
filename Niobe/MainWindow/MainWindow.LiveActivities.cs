@@ -752,7 +752,7 @@ namespace Niobe
             }
 
             var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
+            ApplyRootTopOffset();
             PillBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.PillBg);
             PillBorder.BorderBrush = UiBrushes.Get(Color.FromArgb(165, accent.R, accent.G, accent.B));
             PillBorder.BorderThickness = new Thickness(1.3);
@@ -767,9 +767,9 @@ namespace Niobe
 
             double startW = PillBorder.ActualWidth > 0 ? PillBorder.ActualWidth : 360;
             double startH = PillBorder.ActualHeight > 0 ? PillBorder.ActualHeight : COMPACT_HEIGHT;
-            var dur = TimeSpan.FromMilliseconds(260);
-            PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startW, 404, dur) { EasingFunction = FluidEaseOut });
-            PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startH, 60, dur) { EasingFunction = FluidEaseOut });
+            var dur = TimeSpan.FromMilliseconds(280);
+            PillBorder.BeginAnimation(WidthProperty, new DoubleAnimation(startW, 404, dur) { EasingFunction = SmoothDecelEase });
+            PillBorder.BeginAnimation(HeightProperty, new DoubleAnimation(startH, 60, dur) { EasingFunction = SmoothDecelEase });
 
             IslandNotifView.Visibility = Visibility.Visible;
             IslandNotifView.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)));

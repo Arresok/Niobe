@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -53,9 +54,13 @@ namespace Niobe
 
         private static readonly CubicEase FluidEaseOut = CreateFrozenCubicEase(EasingMode.EaseOut);
         private static readonly CubicEase FluidEaseIn = CreateFrozenCubicEase(EasingMode.EaseIn);
+        private static readonly QuarticEase SmoothDecelEase = CreateFrozenQuarticEase(EasingMode.EaseOut);
         private static readonly SineEase MarqueeSineEase = CreateFrozenSineEase();
 
         private IntPtr _hWnd;
+        private int _targetWindowLeftPx;
+        private int _targetWindowTopPx;
+        private bool _hasTargetWindowPos;
         private bool _isExpanded = false;
         private bool _isPinned = false;
         private bool _isToastActive = false;
@@ -121,6 +126,8 @@ namespace Niobe
         private AudioSourceInfo? _pinnedSourceInfo = null;
         private int _activeTabIndex = 0;
         private int _activeSettingsCategory = 0;
+        private DateTime _lastCollapsedUtc = DateTime.MinValue;
+        private DateTime _lastTabSwitchUtc = DateTime.MinValue;
 
         private IntPtr _keyboardHookId = IntPtr.Zero;
         private Win32.HookProc? _keyboardHookProc;
@@ -134,6 +141,13 @@ namespace Niobe
         private static CubicEase CreateFrozenCubicEase(EasingMode mode)
         {
             var ease = new CubicEase { EasingMode = mode };
+            ease.Freeze();
+            return ease;
+        }
+
+        private static QuarticEase CreateFrozenQuarticEase(EasingMode mode)
+        {
+            var ease = new QuarticEase { EasingMode = mode };
             ease.Freeze();
             return ease;
         }
@@ -394,12 +408,50 @@ namespace Niobe
             }
         }
 
+        private bool HasVisibleWpfPopup()
+        {
+            foreach (PresentationSource src in PresentationSource.CurrentSources)
+            {
+                if (src is HwndSource hwndSrc &&
+                    hwndSrc.Handle != IntPtr.Zero &&
+                    hwndSrc.Handle != _hWnd &&
+                    hwndSrc.RootVisual != null &&
+                    string.Equals(hwndSrc.RootVisual.GetType().Name, "PopupRoot", StringComparison.Ordinal) &&
+                    Win32.IsWindowVisible(hwndSrc.Handle))
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         public void EnsureTopmost()
         {
             if (_hWnd != IntPtr.Zero && !_isSnippingActive && !_isHiddenForCapture && Visibility == Visibility.Visible)
             {
-                Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, 0, 0, 0, 0,
-                    Win32.SWP_NOMOVE | Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW);
+                bool needsMove = _hasTargetWindowPos &&
+                    Win32.GetWindowRect(_hWnd, out Win32.RECT curRect) &&
+                    (Math.Abs(curRect.Left - _targetWindowLeftPx) > 1 || Math.Abs(curRect.Top - _targetWindowTopPx) > 1);
+
+                if (_isContextMenuOpen || HasVisibleWpfPopup())
+                {
+                    if (needsMove)
+                    {
+                        Win32.SetWindowPos(_hWnd, IntPtr.Zero, _targetWindowLeftPx, _targetWindowTopPx, 0, 0,
+                            Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                    }
+                    return;
+                }
+
+                uint flags = Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_SHOWWINDOW | Win32.SWP_NOOWNERZORDER;
+                if (needsMove)
+                {
+                    Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, _targetWindowLeftPx, _targetWindowTopPx, 0, 0, flags);
+                }
+                else
+                {
+                    Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, 0, 0, 0, 0, flags | Win32.SWP_NOMOVE);
+                }
             }
         }
 
@@ -420,6 +472,17 @@ namespace Niobe
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
+            if (msg == Win32.WM_WINDOWPOSCHANGING && _hasTargetWindowPos && lParam != IntPtr.Zero)
+            {
+                var wp = Marshal.PtrToStructure<Win32.WINDOWPOS>(lParam);
+                if ((wp.flags & Win32.SWP_NOMOVE) == 0 && (wp.x != _targetWindowLeftPx || wp.y != _targetWindowTopPx))
+                {
+                    wp.x = _targetWindowLeftPx;
+                    wp.y = _targetWindowTopPx;
+                    Marshal.StructureToPtr(wp, lParam, false);
+                }
+            }
+
             if (msg == Win32.WM_MOUSEACTIVATE && SettingsOverlay?.Visibility != Visibility.Visible)
             {
                 handled = true;
@@ -472,21 +535,49 @@ namespace Niobe
                     }
                     target ??= monitors.Find(m => m.IsPrimary) ?? monitors[0];
 
+                    int physLeft;
+                    int physTop = target.Bounds.Top;
+
                     var source = PresentationSource.FromVisual(this);
                     if (source?.CompositionTarget != null)
                     {
-                        var transform = source.CompositionTarget.TransformFromDevice;
-                        var topLeft = transform.Transform(new Point(target.Bounds.Left, target.Bounds.Top));
-                        var bottomRight = transform.Transform(new Point(target.Bounds.Right, target.Bounds.Bottom));
+                        var fromDev = source.CompositionTarget.TransformFromDevice;
+                        var toDev = source.CompositionTarget.TransformToDevice;
+                        var topLeft = fromDev.Transform(new Point(target.Bounds.Left, target.Bounds.Top));
+                        var bottomRight = fromDev.Transform(new Point(target.Bounds.Right, target.Bounds.Bottom));
                         double monW = bottomRight.X - topLeft.X;
+
+                        double winWidthPx = toDev.Transform(new Vector(Width, 0)).X;
+                        physLeft = target.Bounds.Left + (int)Math.Round((target.Bounds.Width - winWidthPx) / 2.0);
+                        _targetWindowLeftPx = physLeft;
+                        _targetWindowTopPx = physTop;
+                        _hasTargetWindowPos = true;
+
                         Left = topLeft.X + (monW - Width) / 2.0;
                         Top = topLeft.Y;
-                        return;
                     }
+                    else
+                    {
+                        physLeft = target.Bounds.Left + (int)Math.Round((target.Bounds.Width - Width) / 2.0);
+                        _targetWindowLeftPx = physLeft;
+                        _targetWindowTopPx = physTop;
+                        _hasTargetWindowPos = true;
+
+                        Left = physLeft;
+                        Top = physTop;
+                    }
+
+                    if (_hWnd != IntPtr.Zero)
+                    {
+                        Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, physLeft, physTop, 0, 0,
+                            Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                    }
+                    return;
                 }
             }
             catch { }
 
+            _hasTargetWindowPos = false;
             Left = (SystemParameters.PrimaryScreenWidth - Width) / 2.0;
             Top = 0;
         }

@@ -42,4 +42,33 @@
     <SolidColorBrush x:Key="ThemePlayerSkipFg" Color="#F4F4FA"/>
     <SolidColorBrush x:Key="ThemePlayerKnobFill" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="ThemeAccentText" Color="#8EA2FF"/>
+    <SolidColorBrush x:Key="ThemeTooltipBg" Color="#F6141418"/>
+    <SolidColorBrush x:Key="ThemeTooltipBorder" Color="#2A2A32"/>
+    <SolidColorBrush x:Key="ThemeTooltipFg" Color="#F5F5FA"/>
+
+    <Style TargetType="{x:Type ToolTip}">
+        <Setter Property="Background" Value="{DynamicResource ThemeTooltipBg}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeTooltipBorder}"/>
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTooltipFg}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Padding" Value="10,6"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="FontWeight" Value="Medium"/>
+        <Setter Property="HasDropShadow" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type ToolTip}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="9"
+                            Padding="{TemplateBinding Padding}"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

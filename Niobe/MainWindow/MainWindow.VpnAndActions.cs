@@ -36,6 +36,7 @@ namespace Niobe
         private void SwitchTab(int index)
         {
             _activeTabIndex = index;
+            _lastTabSwitchUtc = DateTime.UtcNow;
             MainTabView.Visibility = (index == 0) ? Visibility.Visible : Visibility.Collapsed;
             ClipboardTabView.Visibility = (index == 1) ? Visibility.Visible : Visibility.Collapsed;
             ShelfTabView.Visibility = (index == 2) ? Visibility.Visible : Visibility.Collapsed;
@@ -975,6 +976,40 @@ namespace Niobe
 
                 VpnServerItemsPanel.Children.Add(btn);
             }
+        }
+
+        private BugReportWindow? _bugReportWindow;
+
+        private void BugReportButton_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (_bugReportWindow != null && _bugReportWindow.IsLoaded)
+            {
+                _bugReportWindow.Activate();
+                return;
+            }
+
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            Color accent = GetReadableAccent(theme, _userAccentColor);
+            bool syncConnected = (_syncService?.IsConnected == true) || (_directSyncClient?.IsConnected == true);
+            string diagnostics = BugReportService.BuildDiagnosticsSummary(_settings, syncConnected, HappVpnService.Instance.IsConnected);
+
+            _isFolderDialogOpen = true;
+            var win = new BugReportWindow(diagnostics, accent, _settings.MonitorIndex);
+            _bugReportWindow = win;
+            win.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_bugReportWindow, win))
+                    _bugReportWindow = null;
+                _isFolderDialogOpen = false;
+                if (!_isPinned && _isExpanded && !PillBorder.IsMouseOver)
+                {
+                    _collapseDebounceTimer.Stop();
+                    _collapseDebounceTimer.Start();
+                }
+            };
+            win.Show();
+            win.Activate();
         }
 
         #endregion

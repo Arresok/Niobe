@@ -1002,8 +1002,31 @@
                                          </Border>
                                      </StackPanel>
 
-                                     <!-- Right: Status -->
-                                     <TextBlock Grid.Column="2" Text="Активна" Foreground="{DynamicResource ThemeTextMuted}" FontSize="10" VerticalAlignment="Center"/>
+                                     <!-- Right: Bug Report Button -->
+                                     <Border x:Name="BugReportButton"
+                                             Grid.Column="2"
+                                             Background="{DynamicResource ThemeInnerBg}"
+                                             BorderBrush="{DynamicResource ThemeCardBorder}"
+                                             BorderThickness="1"
+                                             CornerRadius="7"
+                                             Padding="8,2.5"
+                                             Cursor="Hand"
+                                             MouseLeftButtonDown="BugReportButton_Click"
+                                             ToolTip="Сообщить об ошибке разработчику">
+                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                             <TextBlock Text="&#xEBE8;"
+                                                        FontFamily="{StaticResource FluentIconFont}"
+                                                        Foreground="{DynamicResource ThemeAccentText}"
+                                                        FontSize="10"
+                                                        Margin="0,0,5,0"
+                                                        VerticalAlignment="Center"/>
+                                             <TextBlock Text="Bug report"
+                                                        Foreground="{DynamicResource ThemeTextSecondary}"
+                                                        FontSize="10"
+                                                        FontWeight="SemiBold"
+                                                        VerticalAlignment="Center"/>
+                                         </StackPanel>
+                                     </Border>
                                 </Grid>
                             </Border>
                         </Grid>

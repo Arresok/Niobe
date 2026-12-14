@@ -78,6 +78,7 @@ namespace Niobe.Windows
                 foreach (var toast in _activeToasts.ToArray())
                 {
                     toast.Timer.Stop();
+                    toast.CloseFailsafeTimer?.Stop();
                 }
                 _activeToasts.Clear();
             };
@@ -110,15 +111,15 @@ namespace Niobe.Windows
                 : SyncCryptoHelper.ExtractOtpCode(payload.Title, payload.Body);
 
             Color accent = ParseAccentColor(payload.AccentHex);
-            double durationMs = (!string.IsNullOrEmpty(otp) || !string.IsNullOrEmpty(localFilePath)) ? 10000.0 : 6500.0;
+            double durationMs = (!string.IsNullOrEmpty(otp) || !string.IsNullOrEmpty(localFilePath)) ? 8000.0 : 4800.0;
 
             var slideTransform = new TranslateTransform(64, 0);
             var card = new Border
             {
                 Background = GetToastCardBackground(),
                 BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                BorderThickness = new Thickness(1.1),
-                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(18),
                 Margin = new Thickness(0, 0, 0, 10),
                 ClipToBounds = true,
                 Opacity = 0.0,
@@ -126,26 +127,14 @@ namespace Niobe.Windows
                 SnapsToDevicePixels = true
             };
 
-            var outerGrid = new Grid();
-            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
-            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var accentBar = new Border
-            {
-                Background = UiBrushes.Get(accent),
-                CornerRadius = new CornerRadius(1.5)
-            };
-            Grid.SetColumn(accentBar, 0);
-            outerGrid.Children.Add(accentBar);
-
-            var contentRoot = new Grid { Margin = new Thickness(12, 10, 12, 0) };
+            var contentRoot = new Grid { Margin = new Thickness(14, 12, 14, 0) };
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
             // Row 0: App Icon + App Name + Source Device + Close Button
-            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 7) };
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
@@ -155,11 +144,11 @@ namespace Niobe.Windows
             {
                 headerLeft.Children.Add(new Border
                 {
-                    Width = 20,
-                    Height = 20,
-                    CornerRadius = new CornerRadius(6),
+                    Width = 24,
+                    Height = 24,
+                    CornerRadius = new CornerRadius(7),
                     ClipToBounds = true,
-                    Margin = new Thickness(0, 0, 7, 0),
+                    Margin = new Thickness(0, 0, 9, 0),
                     Child = new Image
                     {
                         Source = iconBmp,
@@ -171,19 +160,19 @@ namespace Niobe.Windows
             {
                 headerLeft.Children.Add(new Border
                 {
-                    Width = 20,
-                    Height = 20,
-                    CornerRadius = new CornerRadius(6),
-                    Background = UiBrushes.Get(_theme.InnerBg),
-                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
+                    Width = 24,
+                    Height = 24,
+                    CornerRadius = new CornerRadius(7),
+                    Background = UiBrushes.Get(Color.FromArgb(30, accent.R, accent.G, accent.B)),
+                    BorderBrush = UiBrushes.Get(Color.FromArgb(68, accent.R, accent.G, accent.B)),
                     BorderThickness = new Thickness(1),
-                    Margin = new Thickness(0, 0, 7, 0),
+                    Margin = new Thickness(0, 0, 9, 0),
                     Child = new TextBlock
                     {
                         Text = !string.IsNullOrEmpty(localFilePath) ? "\uE8E5" : "\uEA8F",
                         FontFamily = UiBrushes.FluentIconFont,
                         Foreground = UiBrushes.Get(accent),
-                        FontSize = 10.5,
+                        FontSize = 11.5,
                         HorizontalAlignment = HorizontalAlignment.Center,
                         VerticalAlignment = VerticalAlignment.Center
                     }
@@ -195,33 +184,31 @@ namespace Niobe.Windows
             {
                 Text = appLabel,
                 Foreground = UiBrushes.Get(_theme.TextSecondary),
-                FontSize = 11,
+                FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 155,
+                MaxWidth = 170,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
 
             if (!string.IsNullOrWhiteSpace(fromDeviceName))
             {
-                headerLeft.Children.Add(new Border
+                headerLeft.Children.Add(new TextBlock
                 {
-                    Background = UiBrushes.Get(_theme.InnerBg),
-                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Margin = new Thickness(7, 0, 0, 0),
+                    Text = " \u2022 ",
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                headerLeft.Children.Add(new TextBlock
+                {
+                    Text = fromDeviceName,
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
+                    FontSize = 11,
+                    FontWeight = FontWeights.Medium,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = fromDeviceName,
-                        Foreground = UiBrushes.Get(142, 162, 255),
-                        FontSize = 9.5,
-                        FontWeight = FontWeights.SemiBold,
-                        MaxWidth = 95,
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    }
+                    MaxWidth = 105,
+                    TextTrimming = TextTrimming.CharacterEllipsis
                 });
             }
 
@@ -230,12 +217,10 @@ namespace Niobe.Windows
 
             var closeBtn = new Border
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(7),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(12),
                 Background = UiBrushes.Get(_theme.InnerBg),
-                BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = "Закрыть",
                 Child = new TextBlock
@@ -243,7 +228,7 @@ namespace Niobe.Windows
                     Text = "\uE711",
                     FontFamily = UiBrushes.FluentIconFont,
                     Foreground = UiBrushes.Get(_theme.TextMuted),
-                    FontSize = 9,
+                    FontSize = 9.5,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
@@ -254,19 +239,19 @@ namespace Niobe.Windows
             contentRoot.Children.Add(headerGrid);
 
             // Row 1: Title + Body
-            var textStack = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+            var textStack = new StackPanel { Margin = new Thickness(0, 0, 0, 9) };
             if (!string.IsNullOrWhiteSpace(payload.Title))
             {
                 textStack.Children.Add(new TextBlock
                 {
                     Text = payload.Title,
                     Foreground = UiBrushes.Get(_theme.TextPrimary),
-                    FontSize = 12.5,
-                    FontWeight = FontWeights.Bold,
+                    FontSize = 13,
+                    FontWeight = FontWeights.SemiBold,
                     TextWrapping = TextWrapping.Wrap,
-                    MaxHeight = 40,
+                    MaxHeight = 42,
                     TextTrimming = TextTrimming.CharacterEllipsis,
-                    Margin = new Thickness(0, 0, 0, 2)
+                    Margin = new Thickness(0, 0, 0, 3)
                 });
             }
             if (!string.IsNullOrWhiteSpace(payload.Body))
@@ -275,11 +260,11 @@ namespace Niobe.Windows
                 {
                     Text = payload.Body,
                     Foreground = UiBrushes.Get(_theme.TextSecondary),
-                    FontSize = 11.5,
-                    LineHeight = 16.5,
+                    FontSize = 12,
+                    LineHeight = 17,
                     LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
                     TextWrapping = TextWrapping.Wrap,
-                    MaxHeight = 70,
+                    MaxHeight = 72,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 });
             }
@@ -446,9 +431,7 @@ namespace Niobe.Windows
             Grid.SetRow(progressTrack, 3);
             contentRoot.Children.Add(progressTrack);
 
-            Grid.SetColumn(contentRoot, 1);
-            outerGrid.Children.Add(contentRoot);
-            card.Child = outerGrid;
+            card.Child = contentRoot;
 
             EnqueueToastCard(
                 card,
@@ -598,8 +581,8 @@ namespace Niobe.Windows
             {
                 Background = GetToastCardBackground(),
                 BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                BorderThickness = new Thickness(1.1),
-                CornerRadius = new CornerRadius(16),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(18),
                 Margin = new Thickness(0, 0, 0, 10),
                 ClipToBounds = true,
                 Opacity = 0.0,
@@ -607,44 +590,32 @@ namespace Niobe.Windows
                 SnapsToDevicePixels = true
             };
 
-            var outerGrid = new Grid();
-            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3) });
-            outerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            var accentBar = new Border
-            {
-                Background = UiBrushes.Get(accent),
-                CornerRadius = new CornerRadius(1.5)
-            };
-            Grid.SetColumn(accentBar, 0);
-            outerGrid.Children.Add(accentBar);
-
-            var contentRoot = new Grid { Margin = new Thickness(12, 10, 12, 0) };
+            var contentRoot = new Grid { Margin = new Thickness(14, 12, 14, 0) };
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             contentRoot.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            var headerGrid = new Grid { Margin = new Thickness(0, 0, 0, 7) };
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
             var headerLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             headerLeft.Children.Add(new Border
             {
-                Width = 20,
-                Height = 20,
-                CornerRadius = new CornerRadius(6),
-                Background = UiBrushes.Get(_theme.InnerBg),
-                BorderBrush = UiBrushes.Get(_theme.CardBorder),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(7),
+                Background = UiBrushes.Get(Color.FromArgb(30, accent.R, accent.G, accent.B)),
+                BorderBrush = UiBrushes.Get(Color.FromArgb(68, accent.R, accent.G, accent.B)),
                 BorderThickness = new Thickness(1),
-                Margin = new Thickness(0, 0, 7, 0),
+                Margin = new Thickness(0, 0, 9, 0),
                 Child = new TextBlock
                 {
                     Text = iconGlyph,
                     FontFamily = UiBrushes.FluentIconFont,
                     Foreground = UiBrushes.Get(accent),
-                    FontSize = 10.5,
+                    FontSize = 11.5,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
@@ -654,33 +625,31 @@ namespace Niobe.Windows
             {
                 Text = headerLabel,
                 Foreground = UiBrushes.Get(_theme.TextSecondary),
-                FontSize = 11,
+                FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
                 VerticalAlignment = VerticalAlignment.Center,
-                MaxWidth = 155,
+                MaxWidth = 170,
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
 
             if (!string.IsNullOrWhiteSpace(badgeText))
             {
-                headerLeft.Children.Add(new Border
+                headerLeft.Children.Add(new TextBlock
                 {
-                    Background = UiBrushes.Get(_theme.InnerBg),
-                    BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Margin = new Thickness(7, 0, 0, 0),
+                    Text = " \u2022 ",
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
+                    FontSize = 11,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                headerLeft.Children.Add(new TextBlock
+                {
+                    Text = badgeText,
+                    Foreground = UiBrushes.Get(_theme.TextMuted),
+                    FontSize = 11,
+                    FontWeight = FontWeights.Medium,
                     VerticalAlignment = VerticalAlignment.Center,
-                    Child = new TextBlock
-                    {
-                        Text = badgeText,
-                        Foreground = UiBrushes.Get(142, 162, 255),
-                        FontSize = 9.5,
-                        FontWeight = FontWeights.SemiBold,
-                        MaxWidth = 105,
-                        TextTrimming = TextTrimming.CharacterEllipsis
-                    }
+                    MaxWidth = 105,
+                    TextTrimming = TextTrimming.CharacterEllipsis
                 });
             }
 
@@ -689,12 +658,10 @@ namespace Niobe.Windows
 
             var closeBtn = new Border
             {
-                Width = 22,
-                Height = 22,
-                CornerRadius = new CornerRadius(7),
+                Width = 24,
+                Height = 24,
+                CornerRadius = new CornerRadius(12),
                 Background = UiBrushes.Get(_theme.InnerBg),
-                BorderBrush = UiBrushes.Get(_theme.CardBorder),
-                BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
                 ToolTip = "Закрыть",
                 Child = new TextBlock
@@ -702,7 +669,7 @@ namespace Niobe.Windows
                     Text = "\uE711",
                     FontFamily = UiBrushes.FluentIconFont,
                     Foreground = UiBrushes.Get(_theme.TextMuted),
-                    FontSize = 9,
+                    FontSize = 9.5,
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center
                 }
@@ -712,22 +679,21 @@ namespace Niobe.Windows
             Grid.SetRow(headerGrid, 0);
             contentRoot.Children.Add(headerGrid);
 
-            Grid.SetColumn(contentRoot, 1);
-            outerGrid.Children.Add(contentRoot);
-            card.Child = outerGrid;
+            card.Child = contentRoot;
             return (card, contentRoot, headerLeft, closeBtn);
         }
 
-        private static Border CreateCountdownStrip(Color accent, ScaleTransform progressScale) =>
+        private Border CreateCountdownStrip(Color accent, ScaleTransform progressScale) =>
             new()
             {
                 Height = 2.5,
-                Margin = new Thickness(0, 0, 0, 8),
+                Margin = new Thickness(0, 2, 0, 10),
                 CornerRadius = new CornerRadius(1.25),
-                Background = UiBrushes.Get(28, 28, 36),
+                Background = UiBrushes.Get(_theme.InnerBg),
                 Child = new Border
                 {
                     Background = UiBrushes.Get(accent),
+                    Opacity = 0.9,
                     CornerRadius = new CornerRadius(1.25),
                     RenderTransformOrigin = new Point(0, 0.5),
                     RenderTransform = progressScale
@@ -758,22 +724,70 @@ namespace Niobe.Windows
                 OnDismissed = onDismissed
             };
 
-            toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(50);
+            toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(200);
             toastEntry.Timer.Tick += (s, e) =>
             {
-                bool paused = toastEntry.IsHovered || (toastEntry.ReplyRow != null && toastEntry.ReplyRow.Visibility == Visibility.Visible);
-                if (paused) return;
+                if (toastEntry.IsClosing)
+                {
+                    toastEntry.Timer.Stop();
+                    return;
+                }
 
-                toastEntry.RemainingMs = Math.Max(0, toastEntry.RemainingMs - 50);
-                toastEntry.ProgressScale.ScaleX = toastEntry.RemainingMs / toastEntry.TotalMs;
-                if (toastEntry.RemainingMs <= 0)
+                // Always verify actual cursor position so a dropped MouseLeave on WS_EX_NOACTIVATE never leaves a toast stuck.
+                bool replyOpen = toastEntry.ReplyRow != null && toastEntry.ReplyRow.Visibility == Visibility.Visible;
+                bool hovered = IsCursorInsideCard(toastEntry.Card);
+                toastEntry.IsHovered = hovered;
+
+                if (hovered || replyOpen)
+                {
+                    if (toastEntry.IsTimerRunning)
+                    {
+                        PauseProgressAnimation(toastEntry);
+                    }
+                    return;
+                }
+
+                if (!toastEntry.IsTimerRunning)
+                {
+                    if (toastEntry.RemainingMs <= 16)
+                    {
+                        DismissToast(toastEntry, notifyRemote: false);
+                        return;
+                    }
+                    StartProgressAnimation(toastEntry);
+                    return;
+                }
+
+                double elapsed = (DateTime.UtcNow - toastEntry.RunStartedUtc).TotalMilliseconds;
+                if (elapsed >= toastEntry.RemainingMs)
                 {
                     DismissToast(toastEntry, notifyRemote: false);
                 }
             };
 
-            card.MouseEnter += (s, e) => toastEntry.IsHovered = true;
-            card.MouseLeave += (s, e) => toastEntry.IsHovered = false;
+            card.MouseEnter += (s, e) =>
+            {
+                if (toastEntry.IsClosing) return;
+                toastEntry.IsHovered = true;
+                PauseProgressAnimation(toastEntry);
+            };
+            card.MouseLeave += (s, e) =>
+            {
+                if (toastEntry.IsClosing) return;
+                toastEntry.IsHovered = false;
+                bool replyOpen = toastEntry.ReplyRow != null && toastEntry.ReplyRow.Visibility == Visibility.Visible;
+                if (!replyOpen)
+                {
+                    if (toastEntry.RemainingMs <= 16)
+                    {
+                        DismissToast(toastEntry, notifyRemote: false);
+                    }
+                    else
+                    {
+                        StartProgressAnimation(toastEntry);
+                    }
+                }
+            };
             closeBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
@@ -800,7 +814,62 @@ namespace Niobe.Windows
             var inDur = TimeSpan.FromMilliseconds(240);
             card.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, inDur) { EasingFunction = SlideEase });
             slideTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(64.0, 0.0, inDur) { EasingFunction = SlideEase });
+            StartProgressAnimation(toastEntry);
             toastEntry.Timer.Start();
+        }
+
+        private static bool IsCursorInsideCard(Border card)
+        {
+            if (!card.IsVisible || card.ActualWidth <= 0 || card.ActualHeight <= 0)
+                return false;
+            if (!Win32.GetCursorPos(out Win32.POINT pt))
+                return false;
+            try
+            {
+                var tl = card.PointToScreen(new Point(0, 0));
+                var br = card.PointToScreen(new Point(card.ActualWidth, card.ActualHeight));
+                return pt.X >= tl.X && pt.X <= br.X && pt.Y >= tl.Y && pt.Y <= br.Y;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void StartProgressAnimation(ToastEntry entry)
+        {
+            if (entry.IsClosing) return;
+            if (entry.RemainingMs <= 16)
+            {
+                entry.IsTimerRunning = false;
+                entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                entry.ProgressScale.ScaleX = 0.0;
+                return;
+            }
+
+            double fromScale = entry.TotalMs > 0 ? Math.Clamp(entry.RemainingMs / entry.TotalMs, 0.0, 1.0) : 0.0;
+            entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            entry.ProgressScale.ScaleX = fromScale;
+
+            var anim = new DoubleAnimation(fromScale, 0.0, TimeSpan.FromMilliseconds(entry.RemainingMs))
+            {
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            entry.RunStartedUtc = DateTime.UtcNow;
+            entry.IsTimerRunning = true;
+            entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        }
+
+        private static void PauseProgressAnimation(ToastEntry entry)
+        {
+            if (!entry.IsTimerRunning) return;
+            double elapsed = (DateTime.UtcNow - entry.RunStartedUtc).TotalMilliseconds;
+            entry.RemainingMs = Math.Max(0, entry.RemainingMs - Math.Max(0, elapsed));
+            entry.IsTimerRunning = false;
+
+            double currentScale = entry.TotalMs > 0 ? Math.Clamp(entry.RemainingMs / entry.TotalMs, 0.0, 1.0) : 0.0;
+            entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            entry.ProgressScale.ScaleX = currentScale;
         }
 
         public void DismissById(string notificationId)
@@ -817,7 +886,9 @@ namespace Niobe.Windows
         {
             if (entry.IsClosing) return;
             entry.IsClosing = true;
+            entry.IsTimerRunning = false;
             entry.Timer.Stop();
+            entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
 
             try { entry.OnDismissed?.Invoke(); } catch { }
 
@@ -826,11 +897,14 @@ namespace Niobe.Windows
                 DismissedByUser?.Invoke(entry.FromDeviceId, entry.NotificationId);
             }
 
-            var outDur = TimeSpan.FromMilliseconds(180);
-            var fade = new DoubleAnimation(entry.Card.Opacity, 0.0, outDur) { EasingFunction = SlideEase };
-            var slide = new DoubleAnimation(0.0, 48.0, outDur) { EasingFunction = SlideEase };
-            fade.Completed += (s, e) =>
+            bool cleaned = false;
+            void CompleteClose()
             {
+                if (cleaned) return;
+                cleaned = true;
+                entry.CloseFailsafeTimer?.Stop();
+                entry.CloseFailsafeTimer = null;
+
                 _activeToasts.Remove(entry);
                 ToastStack.Children.Remove(entry.Card);
                 if (_activeToasts.Count == 0)
@@ -846,7 +920,17 @@ namespace Niobe.Windows
                     UpdateLayout();
                     PositionTopRight();
                 }
-            };
+            }
+
+            var outDur = TimeSpan.FromMilliseconds(180);
+            var fade = new DoubleAnimation(entry.Card.Opacity, 0.0, outDur) { EasingFunction = SlideEase };
+            var slide = new DoubleAnimation(0.0, 48.0, outDur) { EasingFunction = SlideEase };
+            fade.Completed += (s, e) => CompleteClose();
+
+            var failsafe = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+            failsafe.Tick += (s, e) => CompleteClose();
+            entry.CloseFailsafeTimer = failsafe;
+            failsafe.Start();
 
             entry.Card.BeginAnimation(OpacityProperty, fade);
             entry.SlideTransform.BeginAnimation(TranslateTransform.XProperty, slide);
@@ -984,6 +1068,9 @@ namespace Niobe.Windows
             public ScaleTransform ProgressScale { get; init; } = null!;
             public Grid? ReplyRow { get; init; }
             public DispatcherTimer Timer { get; } = new();
+            public DispatcherTimer? CloseFailsafeTimer { get; set; }
+            public DateTime RunStartedUtc { get; set; }
+            public bool IsTimerRunning { get; set; }
             public double RemainingMs { get; set; }
             public double TotalMs { get; init; }
             public bool IsHovered { get; set; }

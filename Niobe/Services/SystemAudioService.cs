@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
+using Niobe.Helpers;
 
 namespace Niobe.Services
 {
@@ -18,8 +20,13 @@ namespace Niobe.Services
 
     public class SystemAudioService : IDisposable
     {
+        private readonly object _deviceLock = new();
         private MMDeviceEnumerator? _deviceEnumerator;
+        private MMDeviceNotificationClient? _notificationClient;
         private MMDevice? _defaultPlaybackDevice;
+        private string? _currentDeviceId;
+        private DateTime _lastDeviceCheckUtc = DateTime.MinValue;
+        private bool _disposed;
 
         public event EventHandler<(float volume, bool isMuted)>? MasterVolumeChanged;
 
@@ -28,7 +35,8 @@ namespace Niobe.Services
             try
             {
                 _deviceEnumerator = new MMDeviceEnumerator();
-                InitPlaybackDevice();
+                AttachNotificationClient_Locked();
+                RebindPlaybackDevice();
             }
             catch (Exception ex)
             {
@@ -36,18 +44,99 @@ namespace Niobe.Services
             }
         }
 
-        private void InitPlaybackDevice()
+        private void AttachNotificationClient_Locked()
         {
+            if (_deviceEnumerator == null || _notificationClient != null) return;
             try
             {
-                _deviceEnumerator ??= new MMDeviceEnumerator();
-                _defaultPlaybackDevice = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                if (_defaultPlaybackDevice != null)
+                var client = _deviceEnumerator.CreateNotificationClient(useSynchronizationContext: true);
+                client.DefaultDeviceChanged += OnNotificationDefaultDeviceChanged;
+                client.DeviceStateChanged += OnNotificationDeviceStateChanged;
+                client.DeviceRemoved += OnNotificationDeviceRemoved;
+                _notificationClient = client;
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Failed to attach MMDeviceNotificationClient: {ex.Message}");
+            }
+        }
+
+        private void DetachNotificationClient_Locked()
+        {
+            if (_notificationClient != null)
+            {
+                try
                 {
-                    _defaultPlaybackDevice.AudioEndpointVolume.OnVolumeNotification += AudioEndpointVolume_OnVolumeNotification;
+                    _notificationClient.DefaultDeviceChanged -= OnNotificationDefaultDeviceChanged;
+                    _notificationClient.DeviceStateChanged -= OnNotificationDeviceStateChanged;
+                    _notificationClient.DeviceRemoved -= OnNotificationDeviceRemoved;
+                    _notificationClient.Dispose();
+                }
+                catch { }
+                _notificationClient = null;
+            }
+        }
+
+        private void DetachPlaybackDevice_Locked()
+        {
+            if (_defaultPlaybackDevice != null)
+            {
+                try
+                {
+                    _defaultPlaybackDevice.AudioEndpointVolume.OnVolumeNotification -= AudioEndpointVolume_OnVolumeNotification;
+                }
+                catch { }
+                try
+                {
+                    _defaultPlaybackDevice.Dispose();
+                }
+                catch { }
+                _defaultPlaybackDevice = null;
+                _currentDeviceId = null;
+            }
+        }
+
+        private void RebindPlaybackDevice()
+        {
+            (float vol, bool muted)? initialState = null;
+
+            lock (_deviceLock)
+            {
+                if (_disposed) return;
+
+                try
+                {
+                    if (_deviceEnumerator == null)
+                    {
+                        _deviceEnumerator = new MMDeviceEnumerator();
+                    }
+                    AttachNotificationClient_Locked();
+
+                    DetachPlaybackDevice_Locked();
+
+                    var next = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                    if (next != null)
+                    {
+                        _defaultPlaybackDevice = next;
+                        _currentDeviceId = next.ID;
+                        _lastDeviceCheckUtc = DateTime.UtcNow;
+                        _defaultPlaybackDevice.AudioEndpointVolume.OnVolumeNotification += AudioEndpointVolume_OnVolumeNotification;
+                        initialState = (
+                            _defaultPlaybackDevice.AudioEndpointVolume.MasterVolumeLevelScalar * 100f,
+                            _defaultPlaybackDevice.AudioEndpointVolume.Mute
+                        );
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"RebindPlaybackDevice failed: {ex.Message}");
                 }
             }
-            catch { }
+
+            if (initialState.HasValue)
+            {
+                try { MasterVolumeChanged?.Invoke(this, initialState.Value); } catch { }
+            }
         }
 
         private void AudioEndpointVolume_OnVolumeNotification(AudioVolumeNotificationData data)
@@ -59,61 +148,153 @@ namespace Niobe.Services
             catch { }
         }
 
-        private MMDevice? GetPlaybackDevice()
+        private MMDevice? GetPlaybackDevice(bool forceRebind = false)
         {
-            if (_defaultPlaybackDevice != null) return _defaultPlaybackDevice;
-            InitPlaybackDevice();
-            return _defaultPlaybackDevice;
+            bool needsRebind = forceRebind;
+
+            lock (_deviceLock)
+            {
+                if (_disposed) return null;
+
+                if (!needsRebind && _defaultPlaybackDevice == null)
+                {
+                    needsRebind = true;
+                }
+                else if (!needsRebind && _defaultPlaybackDevice != null)
+                {
+                    var now = DateTime.UtcNow;
+                    if ((now - _lastDeviceCheckUtc).TotalSeconds >= 2.0)
+                    {
+                        _lastDeviceCheckUtc = now;
+                        try
+                        {
+                            if (_defaultPlaybackDevice.State != DeviceState.Active)
+                            {
+                                needsRebind = true;
+                            }
+                            else if (_deviceEnumerator != null)
+                            {
+                                using var currentDefault = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                                if (currentDefault == null || !string.Equals(currentDefault.ID, _currentDeviceId, StringComparison.OrdinalIgnoreCase))
+                                {
+                                    needsRebind = true;
+                                }
+                            }
+                        }
+                        catch
+                        {
+                            needsRebind = true;
+                        }
+                    }
+                }
+            }
+
+            if (needsRebind)
+            {
+                RebindPlaybackDevice();
+            }
+
+            lock (_deviceLock)
+            {
+                return _defaultPlaybackDevice;
+            }
+        }
+
+        private void OnNotificationDefaultDeviceChanged(object? sender, DefaultDeviceChangedEventArgs e)
+        {
+            if (e.Flow == DataFlow.Render && (e.Role == Role.Multimedia || e.Role == Role.Console))
+            {
+                RebindPlaybackDevice();
+            }
+        }
+
+        private void OnNotificationDeviceStateChanged(object? sender, DeviceStateChangedEventArgs e)
+        {
+            if (string.Equals(e.DeviceId, _currentDeviceId, StringComparison.OrdinalIgnoreCase) && e.NewState != DeviceState.Active)
+            {
+                RebindPlaybackDevice();
+            }
+        }
+
+        private void OnNotificationDeviceRemoved(object? sender, DeviceNotificationEventArgs e)
+        {
+            if (string.Equals(e.DeviceId, _currentDeviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                RebindPlaybackDevice();
+            }
         }
 
         public float GetVolume()
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev != null)
+                try
                 {
-                    return dev.AudioEndpointVolume.MasterVolumeLevelScalar * 100f;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev != null)
+                    {
+                        return dev.AudioEndpointVolume.MasterVolumeLevelScalar * 100f;
+                    }
                 }
+                catch { }
             }
-            catch { }
             return 62f;
         }
 
         public void SetVolume(float volumePercent)
         {
-            try
+            float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev != null)
+                try
                 {
-                    dev.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev != null)
+                    {
+                        dev.AudioEndpointVolume.MasterVolumeLevelScalar = scalar;
+                        if (volumePercent > 0.5f && dev.AudioEndpointVolume.Mute)
+                        {
+                            dev.AudioEndpointVolume.Mute = false;
+                        }
+                        return;
+                    }
                 }
+                catch { }
             }
-            catch { }
         }
 
         public bool IsMuted()
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                return dev?.AudioEndpointVolume.Mute ?? false;
+                try
+                {
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev != null)
+                    {
+                        return dev.AudioEndpointVolume.Mute;
+                    }
+                }
+                catch { }
             }
-            catch { return false; }
+            return false;
         }
 
         public void SetMuted(bool mute)
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev != null)
+                try
                 {
-                    dev.AudioEndpointVolume.Mute = mute;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev != null)
+                    {
+                        dev.AudioEndpointVolume.Mute = mute;
+                        return;
+                    }
                 }
+                catch { }
             }
-            catch { }
         }
 
         public bool ToggleMute()
@@ -128,140 +309,157 @@ namespace Niobe.Services
         /// </summary>
         public (string procName, float peak)? GetActiveAudioProcess()
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return null;
-
-                dev.AudioSessionManager.RefreshSessions();
-                var sessions = dev.AudioSessionManager.Sessions;
-                string? bestProc = null;
-                float maxPeak = 0.001f;
-
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    var s = sessions[i];
-                    if (s.State != NAudio.CoreAudioApi.Interfaces.AudioSessionState.AudioSessionStateActive) continue;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return null;
 
-                    float peak = 0f;
-                    try
-                    {
-                        peak = s.AudioMeterInformation.MasterPeakValue;
-                    }
-                    catch { }
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
+                    string? bestProc = null;
+                    float maxPeak = 0.001f;
 
-                    if (peak > maxPeak)
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        uint pid = s.GetProcessID;
-                        if (pid == 0) continue;
+                        var s = sessions[i];
+                        if (s.State != AudioSessionState.AudioSessionStateActive) continue;
+
+                        float peak = 0f;
                         try
                         {
-                            using var proc = Process.GetProcessById((int)pid);
-                            bestProc = proc.ProcessName;
-                            maxPeak = peak;
+                            peak = s.AudioMeterInformation.MasterPeakValue;
                         }
                         catch { }
-                    }
-                }
 
-                if (!string.IsNullOrEmpty(bestProc))
-                {
-                    return (bestProc, maxPeak);
+                        if (peak > maxPeak)
+                        {
+                            uint pid = s.GetProcessID;
+                            if (pid == 0) continue;
+                            var procName = ProcessHelper.TryGetProcessNameById(pid);
+                            if (!string.IsNullOrEmpty(procName))
+                            {
+                                bestProc = procName;
+                                maxPeak = peak;
+                            }
+                        }
+                    }
+
+                    if (!string.IsNullOrEmpty(bestProc))
+                    {
+                        return (bestProc, maxPeak);
+                    }
+                    return null;
                 }
+                catch { }
             }
-            catch { }
             return null;
         }
 
         public List<AudioSessionItem> GetAllAudioSessions()
         {
             var list = new List<AudioSessionItem>();
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return list;
-
-                dev.AudioSessionManager.RefreshSessions();
-                var sessions = dev.AudioSessionManager.Sessions;
-
-                for (int i = 0; i < sessions.Count; i++)
+                list.Clear();
+                try
                 {
-                    var s = sessions[i];
-                    uint pid = s.GetProcessID;
-                    if (pid == 0) continue;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return list;
 
-                    string procName = "";
-                    string winTitle = "";
-                    try
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
+
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        using var proc = Process.GetProcessById((int)pid);
-                        procName = proc.ProcessName;
-                        winTitle = proc.MainWindowTitle;
+                        var s = sessions[i];
+                        uint pid = s.GetProcessID;
+                        if (pid == 0) continue;
+
+                        string procName = ProcessHelper.TryGetProcessNameById(pid) ?? "";
+                        if (string.IsNullOrEmpty(procName)) continue;
+                        if (procName.Equals("Niobe", StringComparison.OrdinalIgnoreCase)) continue;
+
+                        string winTitle = "";
+                        try
+                        {
+                            using var proc = Process.GetProcessById((int)pid);
+                            winTitle = proc.MainWindowTitle;
+                        }
+                        catch { }
+
+                        var srcInfo = AudioSourceInfo.FromAppIdOrProcess("", procName);
+                        string display = !string.IsNullOrEmpty(winTitle) && winTitle.Length < 45
+                            ? winTitle
+                            : srcInfo.VolumeLabel;
+
+                        list.Add(new AudioSessionItem
+                        {
+                            ProcessId = pid,
+                            ProcessName = procName,
+                            DisplayName = display,
+                            Volume = s.SimpleAudioVolume.Volume * 100f,
+                            IsMuted = s.SimpleAudioVolume.Mute,
+                            SourceInfo = srcInfo
+                        });
                     }
-                    catch { }
-
-                    if (string.IsNullOrEmpty(procName)) continue;
-                    if (procName.Equals("Niobe", StringComparison.OrdinalIgnoreCase)) continue;
-
-                    var srcInfo = AudioSourceInfo.FromAppIdOrProcess("", procName);
-                    string display = !string.IsNullOrEmpty(winTitle) && winTitle.Length < 45 
-                        ? winTitle 
-                        : srcInfo.VolumeLabel;
-
-                    list.Add(new AudioSessionItem
-                    {
-                        ProcessId = pid,
-                        ProcessName = procName,
-                        DisplayName = display,
-                        Volume = s.SimpleAudioVolume.Volume * 100f,
-                        IsMuted = s.SimpleAudioVolume.Mute,
-                        SourceInfo = srcInfo
-                    });
+                    return list;
                 }
+                catch { }
             }
-            catch { }
             return list;
         }
 
         public bool SetSessionVolumeByPid(uint pid, float volumePercent)
         {
-            try
+            float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return false;
-                var sessions = dev.AudioSessionManager.Sessions;
-                float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    if (sessions[i].GetProcessID == pid)
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return false;
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        sessions[i].SimpleAudioVolume.Volume = scalar;
-                        sessions[i].SimpleAudioVolume.Mute = false;
-                        return true;
+                        if (sessions[i].GetProcessID == pid)
+                        {
+                            sessions[i].SimpleAudioVolume.Volume = scalar;
+                            sessions[i].SimpleAudioVolume.Mute = false;
+                            return true;
+                        }
                     }
+                    return false;
                 }
+                catch { }
             }
-            catch { }
             return false;
         }
 
         public bool ToggleSessionMuteByPid(uint pid)
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return false;
-                var sessions = dev.AudioSessionManager.Sessions;
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    if (sessions[i].GetProcessID == pid)
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return false;
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        sessions[i].SimpleAudioVolume.Mute = !sessions[i].SimpleAudioVolume.Mute;
-                        return sessions[i].SimpleAudioVolume.Mute;
+                        if (sessions[i].GetProcessID == pid)
+                        {
+                            sessions[i].SimpleAudioVolume.Mute = !sessions[i].SimpleAudioVolume.Mute;
+                            return sessions[i].SimpleAudioVolume.Mute;
+                        }
                     }
+                    return false;
                 }
+                catch { }
             }
-            catch { }
             return false;
         }
 
@@ -272,34 +470,31 @@ namespace Niobe.Services
 
         public float GetAppVolume(string[]? processKeywords, string fallbackKeyword)
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return 100f;
-
-                dev.AudioSessionManager.RefreshSessions();
-                var sessions = dev.AudioSessionManager.Sessions;
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    var session = sessions[i];
-                    uint pid = session.GetProcessID;
-                    if (pid == 0) continue;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return 100f;
 
-                    string procName = "";
-                    try
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        using var proc = Process.GetProcessById((int)pid);
-                        procName = proc.ProcessName;
-                    }
-                    catch { }
+                        var session = sessions[i];
+                        uint pid = session.GetProcessID;
+                        if (pid == 0) continue;
 
-                    if (IsMatch(procName, processKeywords, fallbackKeyword))
-                    {
-                        return session.SimpleAudioVolume.Volume * 100f;
+                        string procName = ProcessHelper.TryGetProcessNameById(pid) ?? "";
+                        if (IsMatch(procName, processKeywords, fallbackKeyword))
+                        {
+                            return session.SimpleAudioVolume.Volume * 100f;
+                        }
                     }
+                    return 100f;
                 }
+                catch { }
             }
-            catch { }
 
             return 100f;
         }
@@ -311,75 +506,70 @@ namespace Niobe.Services
 
         public bool SetAppVolume(string[]? processKeywords, string fallbackKeyword, float volumePercent)
         {
-            bool found = false;
-            try
+            float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return false;
-
-                dev.AudioSessionManager.RefreshSessions();
-                var sessions = dev.AudioSessionManager.Sessions;
-                float scalar = Math.Clamp(volumePercent / 100f, 0f, 1f);
-
-                for (int i = 0; i < sessions.Count; i++)
+                bool found = false;
+                try
                 {
-                    var session = sessions[i];
-                    uint pid = session.GetProcessID;
-                    if (pid == 0) continue;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return false;
 
-                    string procName = "";
-                    try
-                    {
-                        using var proc = Process.GetProcessById((int)pid);
-                        procName = proc.ProcessName;
-                    }
-                    catch { }
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
 
-                    if (IsMatch(procName, processKeywords, fallbackKeyword))
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        session.SimpleAudioVolume.Volume = scalar;
-                        session.SimpleAudioVolume.Mute = false;
-                        found = true;
+                        var session = sessions[i];
+                        uint pid = session.GetProcessID;
+                        if (pid == 0) continue;
+
+                        string procName = ProcessHelper.TryGetProcessNameById(pid) ?? "";
+                        if (IsMatch(procName, processKeywords, fallbackKeyword))
+                        {
+                            session.SimpleAudioVolume.Volume = scalar;
+                            session.SimpleAudioVolume.Mute = false;
+                            found = true;
+                        }
                     }
+
+                    return found;
                 }
+                catch { }
             }
-            catch { }
 
-            return found;
+            return false;
         }
 
         public bool ToggleAppMute(string[]? processKeywords, string fallbackKeyword)
         {
-            try
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                var dev = GetPlaybackDevice();
-                if (dev == null) return false;
-
-                dev.AudioSessionManager.RefreshSessions();
-                var sessions = dev.AudioSessionManager.Sessions;
-
-                for (int i = 0; i < sessions.Count; i++)
+                try
                 {
-                    var session = sessions[i];
-                    uint pid = session.GetProcessID;
-                    if (pid == 0) continue;
+                    var dev = GetPlaybackDevice(forceRebind: attempt > 0);
+                    if (dev == null) return false;
 
-                    string procName = "";
-                    try
-                    {
-                        using var proc = Process.GetProcessById((int)pid);
-                        procName = proc.ProcessName;
-                    }
-                    catch { }
+                    dev.AudioSessionManager.RefreshSessions();
+                    var sessions = dev.AudioSessionManager.Sessions;
 
-                    if (IsMatch(procName, processKeywords, fallbackKeyword))
+                    for (int i = 0; i < sessions.Count; i++)
                     {
-                        session.SimpleAudioVolume.Mute = !session.SimpleAudioVolume.Mute;
-                        return session.SimpleAudioVolume.Mute;
+                        var session = sessions[i];
+                        uint pid = session.GetProcessID;
+                        if (pid == 0) continue;
+
+                        string procName = ProcessHelper.TryGetProcessNameById(pid) ?? "";
+                        if (IsMatch(procName, processKeywords, fallbackKeyword))
+                        {
+                            session.SimpleAudioVolume.Mute = !session.SimpleAudioVolume.Mute;
+                            return session.SimpleAudioVolume.Mute;
+                        }
                     }
+                    return false;
                 }
+                catch { }
             }
-            catch { }
             return false;
         }
 
@@ -425,16 +615,22 @@ namespace Niobe.Services
 
         public void Dispose()
         {
-            try
+            lock (_deviceLock)
             {
-                if (_defaultPlaybackDevice != null)
+                if (_disposed) return;
+                _disposed = true;
+                try
                 {
-                    _defaultPlaybackDevice.AudioEndpointVolume.OnVolumeNotification -= AudioEndpointVolume_OnVolumeNotification;
-                    _defaultPlaybackDevice.Dispose();
+                    DetachPlaybackDevice_Locked();
+                    DetachNotificationClient_Locked();
+                    if (_deviceEnumerator != null)
+                    {
+                        _deviceEnumerator.Dispose();
+                        _deviceEnumerator = null;
+                    }
                 }
-                _deviceEnumerator?.Dispose();
+                catch { }
             }
-            catch { }
         }
     }
 }

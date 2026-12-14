@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Niobe Notifications"
-        Width="384"
+        Width="396"
         SizeToContent="Height"
         WindowStyle="None"
         AllowsTransparency="True"
@@ -14,5 +14,5 @@
         ShowActivated="False"
         WindowStartupLocation="Manual">
 
-    <StackPanel x:Name="ToastStack" Margin="10,12,14,12" VerticalAlignment="Top"/>
+    <StackPanel x:Name="ToastStack" Margin="12,12,14,12" VerticalAlignment="Top"/>
 </Window>

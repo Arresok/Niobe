@@ -15,6 +15,7 @@ namespace Niobe.Native
 
         public const int WM_MOUSEACTIVATE = 0x0021;
         public const int WM_GETMINMAXINFO = 0x0024;
+        public const int WM_WINDOWPOSCHANGING = 0x0046;
         public const int WM_DPICHANGED = 0x02E0;
         public const int MA_NOACTIVATE = 3;
         public const int MA_NOACTIVATEANDEAT = 4;
@@ -176,6 +177,7 @@ namespace Niobe.Native
         public static readonly IntPtr HWND_NOTOPMOST = new IntPtr(-2);
         public const uint SWP_NOSIZE = 0x0001;
         public const uint SWP_NOMOVE = 0x0002;
+        public const uint SWP_NOZORDER = 0x0004;
         public const uint SWP_NOACTIVATE = 0x0010;
         public const uint SWP_SHOWWINDOW = 0x0040;
         public const uint SWP_HIDEWINDOW = 0x0080;
@@ -396,6 +398,18 @@ namespace Niobe.Native
         {
             public int X;
             public int Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WINDOWPOS
+        {
+            public IntPtr hwnd;
+            public IntPtr hwndInsertAfter;
+            public int x;
+            public int y;
+            public int cx;
+            public int cy;
+            public uint flags;
         }
 
         [StructLayout(LayoutKind.Sequential)]

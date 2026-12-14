@@ -137,6 +137,11 @@ namespace Niobe
             SetDynamicThemeBrush("ThemeScrollThumbHover", theme.IsLight ? Color.FromArgb(130, 24, 28, 42) : (theme.IsLiquidGlass ? Color.FromArgb(145, 210, 228, 255) : Color.FromRgb(74, 74, 94)));
             SetDynamicThemeBrush("ThemeInputBg", theme.IsLight ? theme.CardBg : (theme.IsLiquidGlass ? theme.InnerBg : Color.FromRgb(20, 20, 26)));
             SetDynamicThemeBrush("ThemeInputBorder", theme.IsLight ? theme.TileBorder : theme.CardBorder);
+            SetDynamicThemeBrush("ThemeTooltipBg", theme.IsLight
+                ? Color.FromArgb(248, theme.CardBg.R, theme.CardBg.G, theme.CardBg.B)
+                : (theme.IsLiquidGlass ? Color.FromArgb(236, 19, 28, 45) : Color.FromArgb(246, theme.CardBg.R, theme.CardBg.G, theme.CardBg.B)));
+            SetDynamicThemeBrush("ThemeTooltipBorder", theme.IsLight ? theme.TileBorder : theme.CardBorder);
+            SetDynamicThemeBrush("ThemeTooltipFg", theme.TextPrimary);
 
             Color readableAccent = GetReadableAccent(theme, _userAccentColor);
             SetDynamicThemeBrush("ThemeAccentText", readableAccent);
@@ -274,10 +279,10 @@ namespace Niobe
             HighlightTabButton(TabControlsBtn, _activeTabIndex == 3);
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, _activeTabIndex == 4);
 
+            ApplyRootTopOffset();
             bool isWinBar = IsIphoneBarActive && !_isExpanded;
             if (!isWinBar && !_isIslandNotifActive)
             {
-                if (RootLayoutGrid != null) RootLayoutGrid.Margin = new Thickness(0, _settings.TopOffset, 0, 0);
                 if (ClockText != null) ClockText.Visibility = _settings.ShowCompactClock ? Visibility.Visible : Visibility.Collapsed;
                 if (WaveVisualizerBorder != null) WaveVisualizerBorder.Visibility = _settings.ShowCompactWave ? Visibility.Visible : Visibility.Collapsed;
                 if (CompactStatusPanel != null) CompactStatusPanel.Visibility = _settings.ShowCompactStatus ? Visibility.Visible : Visibility.Collapsed;
