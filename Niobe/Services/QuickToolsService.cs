@@ -103,8 +103,8 @@ namespace Niobe.Services
 
         private static HttpClient CreateHttpClient()
         {
-            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
-            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Niobe/1.0");
+            var client = new HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
             return client;
         }
 
@@ -171,44 +171,73 @@ namespace Niobe.Services
                     return cached;
             }
 
-            // 1. Primary: Google Translate free gtx endpoint (no API key required)
+            // 1. Primary: Google Translate clients5 POST (no API key, supports long text cleanly)
             try
             {
-                string url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t&q={Uri.EscapeDataString(normalized)}";
-                using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
-                if (resp.IsSuccessStatusCode)
-                {
-                    string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    using var doc = JsonDocument.Parse(json);
-                    var root = doc.RootElement;
-                    if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == JsonValueKind.Array)
-                    {
-                        var sb = new StringBuilder();
-                        foreach (var seg in root[0].EnumerateArray())
-                        {
-                            if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0 && seg[0].ValueKind == JsonValueKind.String)
-                            {
-                                sb.Append(seg[0].GetString());
-                            }
-                        }
-                        string detected = sl == "auto" ? "" : sl;
-                        if (root.GetArrayLength() > 2 && root[2].ValueKind == JsonValueKind.String)
-                            detected = root[2].GetString() ?? detected;
+                var chunks = SplitTextIntoChunks(normalized, 1800);
+                var outSb = new StringBuilder();
+                string detected = sl == "auto" ? "" : sl;
+                bool allOk = true;
 
-                        string translated = sb.ToString().Trim();
-                        if (!string.IsNullOrEmpty(translated))
-                        {
-                            var ok = new TranslationResult(true, translated, string.IsNullOrWhiteSpace(detected) ? sl : detected, tl, "Google Translate");
-                            CacheTranslation(cacheKey, ok);
-                            return ok;
-                        }
+                foreach (var chunk in chunks)
+                {
+                    if (chunk.IsSeparator)
+                    {
+                        outSb.Append(chunk.Text);
+                        continue;
                     }
+                    var (ok, translatedChunk, chunkDetected) = await TryTranslateClients5Async(chunk.Text, sl, tl, ct).ConfigureAwait(false);
+                    if (!ok) { allOk = false; break; }
+                    outSb.Append(translatedChunk);
+                    if (string.IsNullOrWhiteSpace(detected) && !string.IsNullOrWhiteSpace(chunkDetected))
+                        detected = chunkDetected;
+                }
+
+                string combined = outSb.ToString().Trim();
+                if (allOk && !string.IsNullOrEmpty(combined))
+                {
+                    var okRes = new TranslationResult(true, combined, string.IsNullOrWhiteSpace(detected) ? sl : detected, tl, "Google Translate");
+                    CacheTranslation(cacheKey, okRes);
+                    return okRes;
                 }
             }
             catch (OperationCanceledException) { throw; }
             catch { }
 
-            // 2. Fallback: MyMemory free endpoint
+            // 2. Fallback 1: Google Translate gtx POST
+            try
+            {
+                var chunks = SplitTextIntoChunks(normalized, 1500);
+                var outSb = new StringBuilder();
+                string detected = sl == "auto" ? "" : sl;
+                bool allOk = true;
+
+                foreach (var chunk in chunks)
+                {
+                    if (chunk.IsSeparator)
+                    {
+                        outSb.Append(chunk.Text);
+                        continue;
+                    }
+                    var (ok, translatedChunk, chunkDetected) = await TryTranslateGtxPostAsync(chunk.Text, sl, tl, ct).ConfigureAwait(false);
+                    if (!ok) { allOk = false; break; }
+                    outSb.Append(translatedChunk);
+                    if (string.IsNullOrWhiteSpace(detected) && !string.IsNullOrWhiteSpace(chunkDetected))
+                        detected = chunkDetected;
+                }
+
+                string combined = outSb.ToString().Trim();
+                if (allOk && !string.IsNullOrEmpty(combined))
+                {
+                    var okRes = new TranslationResult(true, combined, string.IsNullOrWhiteSpace(detected) ? sl : detected, tl, "Google Translate");
+                    CacheTranslation(cacheKey, okRes);
+                    return okRes;
+                }
+            }
+            catch (OperationCanceledException) { throw; }
+            catch { }
+
+            // 3. Fallback 2: MyMemory free endpoint (chunked <= 450 chars, reject API warning messages)
             try
             {
                 string explicitSl = sl;
@@ -216,24 +245,39 @@ namespace Niobe.Services
                 {
                     explicitSl = string.Equals(tl, "en", StringComparison.OrdinalIgnoreCase) ? "ru" : "en";
                 }
-                string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(normalized)}&langpair={Uri.EscapeDataString(explicitSl)}|{Uri.EscapeDataString(tl)}";
-                using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
-                if (resp.IsSuccessStatusCode)
+
+                var chunks = SplitTextIntoChunks(normalized, 450);
+                var outSb = new StringBuilder();
+                bool allOk = true;
+                string? lastError = null;
+
+                foreach (var chunk in chunks)
                 {
-                    string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    using var doc = JsonDocument.Parse(json);
-                    if (doc.RootElement.TryGetProperty("responseData", out var data) &&
-                        data.TryGetProperty("translatedText", out var textProp) &&
-                        textProp.ValueKind == JsonValueKind.String)
+                    if (chunk.IsSeparator)
                     {
-                        string translated = (textProp.GetString() ?? "").Trim();
-                        if (!string.IsNullOrEmpty(translated))
-                        {
-                            var ok = new TranslationResult(true, translated, explicitSl, tl, "MyMemory");
-                            CacheTranslation(cacheKey, ok);
-                            return ok;
-                        }
+                        outSb.Append(chunk.Text);
+                        continue;
                     }
+                    var (ok, translatedChunk, err) = await TryTranslateMyMemoryChunkAsync(chunk.Text, explicitSl, tl, ct).ConfigureAwait(false);
+                    if (!ok)
+                    {
+                        allOk = false;
+                        lastError = err;
+                        break;
+                    }
+                    outSb.Append(translatedChunk);
+                }
+
+                string combined = outSb.ToString().Trim();
+                if (allOk && !string.IsNullOrEmpty(combined))
+                {
+                    var okRes = new TranslationResult(true, combined, explicitSl, tl, "MyMemory");
+                    CacheTranslation(cacheKey, okRes);
+                    return okRes;
+                }
+                if (!string.IsNullOrWhiteSpace(lastError))
+                {
+                    return new TranslationResult(false, "", sl, tl, "", lastError);
                 }
             }
             catch (OperationCanceledException) { throw; }
@@ -243,6 +287,216 @@ namespace Niobe.Services
             }
 
             return new TranslationResult(false, "", sl, tl, "", "Сервис перевода временно недоступен");
+        }
+
+        private readonly record struct TextChunk(string Text, bool IsSeparator);
+
+        private static List<TextChunk> SplitTextIntoChunks(string text, int maxChunkLength)
+        {
+            var result = new List<TextChunk>();
+            if (text.Length <= maxChunkLength)
+            {
+                result.Add(new TextChunk(text, false));
+                return result;
+            }
+
+            // Split by paragraph breaks preserving exact separators
+            var parts = Regex.Split(text, @"(\r?\n\s*\r?\n|\r?\n)");
+            var current = new StringBuilder();
+
+            void FlushCurrent()
+            {
+                if (current.Length > 0)
+                {
+                    result.Add(new TextChunk(current.ToString(), false));
+                    current.Clear();
+                }
+            }
+
+            foreach (var part in parts)
+            {
+                if (string.IsNullOrEmpty(part)) continue;
+
+                bool isNewlineSep = part.All(c => c == '\r' || c == '\n' || c == ' ' || c == '\t');
+                if (isNewlineSep)
+                {
+                    if (current.Length > 0 && current.Length + part.Length <= maxChunkLength)
+                    {
+                        current.Append(part);
+                    }
+                    else
+                    {
+                        FlushCurrent();
+                        result.Add(new TextChunk(part, true));
+                    }
+                    continue;
+                }
+
+                if (part.Length <= maxChunkLength)
+                {
+                    if (current.Length + part.Length <= maxChunkLength)
+                    {
+                        current.Append(part);
+                    }
+                    else
+                    {
+                        FlushCurrent();
+                        current.Append(part);
+                    }
+                    continue;
+                }
+
+                // Paragraph itself exceeds maxChunkLength: split by sentences, then words, then hard-slice
+                FlushCurrent();
+                var sentences = Regex.Split(part, @"(?<=[.!?])\s+");
+                foreach (var sentence in sentences)
+                {
+                    if (string.IsNullOrEmpty(sentence)) continue;
+                    if (sentence.Length <= maxChunkLength)
+                    {
+                        if (current.Length == 0)
+                            current.Append(sentence);
+                        else if (current.Length + 1 + sentence.Length <= maxChunkLength)
+                            current.Append(' ').Append(sentence);
+                        else
+                        {
+                            FlushCurrent();
+                            current.Append(sentence);
+                        }
+                    }
+                    else
+                    {
+                        FlushCurrent();
+                        var words = sentence.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                        foreach (var w in words)
+                        {
+                            if (w.Length > maxChunkLength)
+                            {
+                                FlushCurrent();
+                                for (int i = 0; i < w.Length; i += maxChunkLength)
+                                {
+                                    int len = Math.Min(maxChunkLength, w.Length - i);
+                                    result.Add(new TextChunk(w.Substring(i, len), false));
+                                }
+                            }
+                            else if (current.Length == 0)
+                                current.Append(w);
+                            else if (current.Length + 1 + w.Length <= maxChunkLength)
+                                current.Append(' ').Append(w);
+                            else
+                            {
+                                FlushCurrent();
+                                current.Append(w);
+                            }
+                        }
+                    }
+                }
+                FlushCurrent();
+            }
+
+            FlushCurrent();
+            return result;
+        }
+
+        private static async Task<(bool Ok, string Text, string Detected)> TryTranslateClients5Async(
+            string chunk, string sl, string tl, CancellationToken ct)
+        {
+            string url = $"https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}";
+            using var form = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("q", chunk) });
+            using var resp = await Http.PostAsync(url, form, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return (false, "", "");
+
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0)
+                return (false, "", "");
+
+            var first = root[0];
+            if (first.ValueKind == JsonValueKind.Array && first.GetArrayLength() > 0 && first[0].ValueKind == JsonValueKind.String)
+            {
+                string translated = first[0].GetString() ?? "";
+                string detected = first.GetArrayLength() > 1 && first[1].ValueKind == JsonValueKind.String
+                    ? first[1].GetString() ?? ""
+                    : "";
+                return (!string.IsNullOrEmpty(translated), translated, detected);
+            }
+            if (first.ValueKind == JsonValueKind.String)
+            {
+                var sb = new StringBuilder();
+                foreach (var el in root.EnumerateArray())
+                {
+                    if (el.ValueKind == JsonValueKind.String) sb.Append(el.GetString());
+                }
+                string translated = sb.ToString();
+                return (!string.IsNullOrEmpty(translated), translated, sl == "auto" ? "" : sl);
+            }
+            return (false, "", "");
+        }
+
+        private static async Task<(bool Ok, string Text, string Detected)> TryTranslateGtxPostAsync(
+            string chunk, string sl, string tl, CancellationToken ct)
+        {
+            string url = $"https://translate.googleapis.com/translate_a/single?client=gtx&sl={Uri.EscapeDataString(sl)}&tl={Uri.EscapeDataString(tl)}&dt=t";
+            using var form = new FormUrlEncodedContent(new[] { new KeyValuePair<string, string>("q", chunk) });
+            using var resp = await Http.PostAsync(url, form, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return (false, "", "");
+
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0 && root[0].ValueKind == JsonValueKind.Array)
+            {
+                var sb = new StringBuilder();
+                foreach (var seg in root[0].EnumerateArray())
+                {
+                    if (seg.ValueKind == JsonValueKind.Array && seg.GetArrayLength() > 0 && seg[0].ValueKind == JsonValueKind.String)
+                        sb.Append(seg[0].GetString());
+                }
+                string detected = sl == "auto" ? "" : sl;
+                if (root.GetArrayLength() > 2 && root[2].ValueKind == JsonValueKind.String)
+                    detected = root[2].GetString() ?? detected;
+
+                string translated = sb.ToString();
+                return (!string.IsNullOrEmpty(translated), translated, detected);
+            }
+            return (false, "", "");
+        }
+
+        private static async Task<(bool Ok, string Text, string? Error)> TryTranslateMyMemoryChunkAsync(
+            string chunk, string explicitSl, string tl, CancellationToken ct)
+        {
+            string url = $"https://api.mymemory.translated.net/get?q={Uri.EscapeDataString(chunk)}&langpair={Uri.EscapeDataString(explicitSl)}|{Uri.EscapeDataString(tl)}";
+            using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return (false, "", "Сервис перевода временно недоступен");
+
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+
+            if (root.TryGetProperty("responseStatus", out var statusEl))
+            {
+                if (statusEl.ValueKind == JsonValueKind.Number && statusEl.GetInt32() != 200)
+                    return (false, "", "Лимит бесплатного перевода исчерпан");
+                if (statusEl.ValueKind == JsonValueKind.String && statusEl.GetString() != "200")
+                    return (false, "", "Лимит бесплатного перевода исчерпан");
+            }
+            if (root.TryGetProperty("quotaFinished", out var quotaEl) && quotaEl.ValueKind == JsonValueKind.True)
+                return (false, "", "Дневной лимит MyMemory исчерпан");
+
+            if (root.TryGetProperty("responseData", out var data) &&
+                data.TryGetProperty("translatedText", out var textProp) &&
+                textProp.ValueKind == JsonValueKind.String)
+            {
+                string translated = textProp.GetString() ?? "";
+                if (string.IsNullOrWhiteSpace(translated))
+                    return (false, "", "Пустой ответ сервиса перевода");
+                if (translated.Contains("QUERY LENGTH LIMIT EXCEEDED", StringComparison.OrdinalIgnoreCase) ||
+                    translated.Contains("MYMEMORY WARNING", StringComparison.OrdinalIgnoreCase))
+                    return (false, "", "Ограничение длины/лимита сервиса перевода");
+                return (true, translated, null);
+            }
+            return (false, "", "Сервис перевода временно недоступен");
         }
 
         private static void CacheTranslation(string key, TranslationResult result)

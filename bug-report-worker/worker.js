@@ -171,6 +171,13 @@ async function handleTelegramWebhook(request, env) {
     return jsonResponse({ ok: false, error: "Worker secrets are not configured" }, 500);
   }
 
+  if (env.TELEGRAM_WEBHOOK_SECRET) {
+    const provided = request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "";
+    if (provided !== String(env.TELEGRAM_WEBHOOK_SECRET)) {
+      return jsonResponse({ ok: false, error: "Unauthorized webhook" }, 401);
+    }
+  }
+
   let update;
   try {
     update = await request.json();

@@ -376,6 +376,7 @@
                             <Button x:Name="TabToolsBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE8C1;" ToolTip="Переводчик и калькулятор" Click="TabTools_Click"/>
                             <Button x:Name="TabWeatherBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE706;" ToolTip="Погода" Click="TabWeather_Click"/>
                             <Button x:Name="TabControlsBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE9E9;" ToolTip="Параметры и управление" Click="TabControls_Click"/>
+                            <Button x:Name="TabActionsBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE945;" ToolTip="Мои действия (2FA и быстрые кнопки)" Click="TabActions_Click"/>
                         </StackPanel>
 
                         <!-- Right Window Controls -->
@@ -1172,9 +1173,10 @@
                                         <ColumnDefinition Width="*"/>
                                     </Grid.ColumnDefinitions>
 
-                                    <!-- Left Rail: 4 Section Selector Cards + Ping & Settings -->
+                                    <!-- Left Rail: 5 Section Selector Cards + Ping & Settings -->
                                     <Grid Grid.Column="0" Margin="0,0,12,0">
                                         <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="Auto"/>
                                             <RowDefinition Height="Auto"/>
@@ -1183,7 +1185,7 @@
                                         </Grid.RowDefinitions>
 
                                         <!-- Wi-Fi Selector Card -->
-                                        <Border x:Name="ControlsWifiCard" Grid.Row="0" CornerRadius="11" Padding="10,7"
+                                        <Border x:Name="ControlsWifiCard" Grid.Row="0" CornerRadius="11" Padding="10,5.5"
                                                 Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
                                                 Cursor="Hand" MouseLeftButtonDown="ControlsSelectWifi_Click">
                                             <StackPanel>
@@ -1200,12 +1202,12 @@
                                                     </Border>
                                                 </Grid>
                                                 <TextBlock x:Name="ControlsWifiStatusText" Text="Проверка..." FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
-                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                           Margin="20.5,1.5,0,0" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Bluetooth Selector Card -->
-                                        <Border x:Name="ControlsBtCard" Grid.Row="1" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                        <Border x:Name="ControlsBtCard" Grid.Row="1" CornerRadius="11" Padding="10,5.5" Margin="0,5,0,0"
                                                 Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
                                                 Cursor="Hand" MouseLeftButtonDown="ControlsSelectBt_Click">
                                             <StackPanel>
@@ -1222,12 +1224,12 @@
                                                     </Border>
                                                 </Grid>
                                                 <TextBlock x:Name="ControlsBtStatusText" Text="Проверка..." FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
-                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                           Margin="20.5,1.5,0,0" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Display Brightness Selector Card -->
-                                        <Border x:Name="ControlsDisplayCard" Grid.Row="2" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                        <Border x:Name="ControlsDisplayCard" Grid.Row="2" CornerRadius="11" Padding="10,5.5" Margin="0,5,0,0"
                                                 Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
                                                 Cursor="Hand" MouseLeftButtonDown="ControlsSelectDisplay_Click">
                                             <StackPanel>
@@ -1236,12 +1238,12 @@
                                                     <TextBlock Text="Экран" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                                 <TextBlock x:Name="ControlsDisplayStatusText" Text="Яркость мониторов" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
-                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                           Margin="20.5,1.5,0,0" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Power & Shutdown Timer Selector Card -->
-                                        <Border x:Name="ControlsPowerCard" Grid.Row="3" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                        <Border x:Name="ControlsPowerCard" Grid.Row="3" CornerRadius="11" Padding="10,5.5" Margin="0,5,0,0"
                                                 Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
                                                 Cursor="Hand" MouseLeftButtonDown="ControlsSelectPower_Click">
                                             <StackPanel>
@@ -1250,12 +1252,34 @@
                                                     <TextBlock Text="Питание" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
                                                 </StackPanel>
                                                 <TextBlock x:Name="ControlsPowerStatusText" Text="Таймер и перезагрузка" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
-                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                                           Margin="20.5,1.5,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Smart Music Auto-Pause Selector Card -->
+                                        <Border x:Name="ControlsAutoPauseCard" Grid.Row="4" CornerRadius="11" Padding="10,5.5" Margin="0,5,0,0"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" MouseLeftButtonDown="ControlsSelectAutoPause_Click">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ControlsAutoPauseIcon" Text="&#xEC4F;" FontFamily="{StaticResource FluentIconFont}" Foreground="#BF5AF2" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                        <TextBlock Text="Автопауза" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Border x:Name="ControlsAutoPauseToggleTrack" Width="32" Height="18" CornerRadius="9" BorderThickness="1"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand"
+                                                            ToolTip="Автопауза музыки при видео/звуке в браузере" MouseLeftButtonDown="ControlsAutoPauseToggle_Click">
+                                                        <Border x:Name="ControlsAutoPauseToggleKnob" Width="12" Height="12" CornerRadius="6" Background="#FFFFFF"
+                                                                HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock x:Name="ControlsAutoPauseStatusText" Text="Выключено" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                           Margin="20.5,1.5,0,0" TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                         </Border>
 
                                         <!-- Bottom Footer: Ping Pill + Windows Settings Icon -->
-                                        <StackPanel Grid.Row="4" VerticalAlignment="Bottom">
+                                        <StackPanel Grid.Row="5" VerticalAlignment="Bottom">
                                             <TextBlock x:Name="ControlsNetSummaryText" Text="" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
                                                        Margin="2,0,2,5" TextTrimming="CharacterEllipsis"/>
                                             <Grid>
@@ -1648,7 +1672,15 @@
                                         <!-- Translate Header Actions -->
                                         <StackPanel x:Name="ToolsTranslateHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                             <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
-                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Вставить из буфера и перевести"
+                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Выделить область экрана и перевести"
+                                                    MouseLeftButtonDown="ToolsTranslateScreen_Click">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE7A8;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeAccentText}" FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="С экрана" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Вставить текст или фото из буфера и перевести"
                                                     MouseLeftButtonDown="ToolsTranslatePaste_Click">
                                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                                     <TextBlock Text="&#xE77F;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeAccentText}" FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
@@ -1728,7 +1760,7 @@
                                             </Grid.ColumnDefinitions>
 
                                             <!-- Input Box -->
-                                            <Border Grid.Column="0" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="10,9,10,8">
+                                            <Border x:Name="ToolsTranslateInputCard" Grid.Column="0" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="10,9,10,8">
                                                 <Grid>
                                                     <Grid.RowDefinitions>
                                                         <RowDefinition Height="*"/>
@@ -1745,7 +1777,7 @@
                                                                  TextChanged="ToolsTranslateInput_TextChanged"
                                                                  PreviewKeyDown="ToolsTranslateInput_PreviewKeyDown"/>
                                                         <TextBlock x:Name="ToolsTranslatePlaceholder"
-                                                                   Text="Введите или вставьте текст для перевода..."
+                                                                   Text="Введите текст, вставьте фото (Ctrl+V) или перетащите картинку сюда..."
                                                                    FontSize="12.5" Foreground="{DynamicResource ThemeTextMuted}"
                                                                    IsHitTestVisible="False" TextWrapping="Wrap" Margin="2,1,0,0"/>
                                                     </Grid>
@@ -1894,6 +1926,117 @@
                                                 </ScrollViewer>
                                             </Grid>
                                         </Grid>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- ================= VIEW 8: PERSONAL ACTIONS & 2FA TAB ================= -->
+                        <Grid x:Name="ActionsTabView" Visibility="Collapsed">
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="16" Padding="12,9">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="0.98*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="1.02*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Left Column: Local 2FA / Google Authenticator -->
+                                    <Grid Grid.Column="0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,7">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="24" Height="24" CornerRadius="7" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" Margin="0,0,7,0">
+                                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource FluentIconFont}" FontSize="11.5" Foreground="{DynamicResource ThemeAccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <TextBlock Text="2FA КОДЫ" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Border Height="24" Padding="8,0" CornerRadius="7" Margin="0,0,5,0"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" ToolTip="Сканировать QR-код 2FA с экрана" MouseLeftButtonDown="ActionsTotpScanScreen_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE7A8;" FontFamily="{StaticResource FluentIconFont}" FontSize="9.5" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="QR с экрана" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <Border Width="24" Height="24" CornerRadius="7"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" ToolTip="Добавить 2FA-код" MouseLeftButtonDown="ActionsTotpAdd_Click">
+                                                    <TextBlock Text="&#xE710;" FontFamily="{StaticResource FluentIconFont}" FontSize="10.5" Foreground="{DynamicResource ThemeTextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <!-- Shared 30s countdown strip -->
+                                        <Grid Grid.Row="1" Margin="0,0,0,7">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Height="3.5" CornerRadius="1.75" Background="{DynamicResource ThemeInnerBg}" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                <Border x:Name="ActionsTotpProgressFill" CornerRadius="1.75" Background="{DynamicResource ThemeAccentText}" RenderTransformOrigin="0,0.5">
+                                                    <Border.RenderTransform>
+                                                        <ScaleTransform x:Name="ActionsTotpProgressScale" ScaleX="1"/>
+                                                    </Border.RenderTransform>
+                                                </Border>
+                                            </Border>
+                                            <TextBlock x:Name="ActionsTotpSecondsText" Grid.Column="1" Text="30с" FontSize="9.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextMuted}" VerticalAlignment="Center"/>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel x:Name="ActionsTotpListPanel" Margin="0,0,2,0"/>
+                                        </ScrollViewer>
+                                    </Grid>
+
+                                    <!-- Right Column: Custom Quick Action Buttons -->
+                                    <Grid Grid.Column="2">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+
+                                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border Width="24" Height="24" CornerRadius="7" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" Margin="0,0,7,0">
+                                                    <TextBlock Text="&#xE945;" FontFamily="{StaticResource FluentIconFont}" FontSize="11.5" Foreground="#30D158" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                                <TextBlock Text="БЫСТРЫЕ КНОПКИ" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <TextBlock x:Name="ActionsFeedbackText" Text="" FontSize="9.5" Foreground="#30D158" VerticalAlignment="Center" Margin="0,0,8,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                                                <Border Height="24" Padding="9,0" CornerRadius="7"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" ToolTip="Создать быструю кнопку" MouseLeftButtonDown="ActionsButtonAdd_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE710;" FontFamily="{StaticResource FluentIconFont}" FontSize="9.5" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="Добавить" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+                                        </Grid>
+
+                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                            <StackPanel>
+                                                <Border x:Name="ActionsEmptyButtonsHint" Visibility="Collapsed"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        CornerRadius="11" Padding="12,12">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Добавьте свои кнопки" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" Margin="0,0,0,4"/>
+                                                        <TextBlock Text="Разрешение 1920×1440 ⇄ родное, запуск программ и скриптов, наушники ⇄ колонки, сайты и быстрый текст."
+                                                                   FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" TextWrapping="Wrap" LineHeight="14.5"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <UniformGrid x:Name="ActionsButtonsGrid" Columns="2" VerticalAlignment="Top"/>
+                                            </StackPanel>
+                                        </ScrollViewer>
                                     </Grid>
                                 </Grid>
                             </Border>

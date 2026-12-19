@@ -113,8 +113,15 @@ namespace Niobe.Services
                 string full = reader.ReadToEnd();
                 if (string.IsNullOrWhiteSpace(full)) return string.Empty;
 
-                if (full.Length <= maxChars) return full;
-                return "... [truncated] ...\r\n" + full.Substring(full.Length - maxChars);
+                if (full.Length > maxChars)
+                    full = "... [truncated] ...\r\n" + full.Substring(full.Length - maxChars);
+
+                // Sanitize local Windows username from stack trace paths before sending
+                return System.Text.RegularExpressions.Regex.Replace(
+                    full,
+                    @"[A-Za-z]:\\Users\\[^\\\r\n""]+",
+                    @"C:\Users\<user>",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase);
             }
             catch
             {

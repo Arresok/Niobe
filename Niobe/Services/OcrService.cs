@@ -10,7 +10,9 @@ namespace Niobe.Services
 {
     public static class OcrService
     {
-        public static async Task<(bool Success, string Text, string? Error)> RecognizeBitmapAsync(BitmapSource? source)
+        public static async Task<(bool Success, string Text, string? Error)> RecognizeBitmapAsync(
+            BitmapSource? source,
+            string? preferredLanguageCode = null)
         {
             if (source == null || source.PixelWidth < 4 || source.PixelHeight < 4)
             {
@@ -21,19 +23,48 @@ namespace Niobe.Services
             {
                 using var softBmp = CreatePreprocessedSoftwareBitmap(source);
 
-                var engine = CreateBestOcrEngine();
+                var langs = global::Windows.Media.Ocr.OcrEngine.AvailableRecognizerLanguages;
+
+                // 1. Explicit language requested (e.g. from Translator source dropdown)
+                if (!string.IsNullOrWhiteSpace(preferredLanguageCode) &&
+                    !string.Equals(preferredLanguageCode, "auto", StringComparison.OrdinalIgnoreCase))
+                {
+                    var specificEngine = TryCreateEngineForLanguage(langs, preferredLanguageCode);
+                    if (specificEngine != null)
+                    {
+                        var specText = await RunEngineAsync(specificEngine, softBmp);
+                        if (!string.IsNullOrWhiteSpace(specText))
+                            return (true, specText, null);
+                    }
+                }
+
+                // 2. Auto mode: when both RU and EN packs are installed, run both and pick the more coherent script result
+                var ruEngine = TryCreateEngineForLanguage(langs, "ru");
+                var enEngine = TryCreateEngineForLanguage(langs, "en");
+                if (ruEngine != null && enEngine != null)
+                {
+                    string ruText = await RunEngineAsync(ruEngine, softBmp);
+                    string enText = await RunEngineAsync(enEngine, softBmp);
+
+                    if (string.IsNullOrWhiteSpace(ruText) && string.IsNullOrWhiteSpace(enText))
+                        return (false, string.Empty, "Текст не обнаружен");
+                    if (string.IsNullOrWhiteSpace(ruText))
+                        return (true, enText, null);
+                    if (string.IsNullOrWhiteSpace(enText))
+                        return (true, ruText, null);
+
+                    string best = PickBestOcrCandidate(ruText, enText);
+                    return (true, best, null);
+                }
+
+                // 3. Single installed engine fallback
+                var engine = ruEngine ?? enEngine ?? CreateBestOcrEngine();
                 if (engine == null)
                 {
                     return (false, string.Empty, "Языковой пакет OCR не установлен в Windows");
                 }
 
-                var result = await engine.RecognizeAsync(softBmp);
-                if (result == null || result.Lines == null || result.Lines.Count == 0)
-                {
-                    return (false, string.Empty, "Текст не обнаружен");
-                }
-
-                string text = string.Join(Environment.NewLine, result.Lines.Select(l => l.Text)).Trim();
+                string text = await RunEngineAsync(engine, softBmp);
                 if (string.IsNullOrWhiteSpace(text))
                 {
                     return (false, string.Empty, "Текст не обнаружен");
@@ -45,6 +76,82 @@ namespace Niobe.Services
             {
                 return (false, string.Empty, $"Ошибка OCR: {ex.Message}");
             }
+        }
+
+        private static async Task<string> RunEngineAsync(
+            global::Windows.Media.Ocr.OcrEngine engine,
+            global::Windows.Graphics.Imaging.SoftwareBitmap softBmp)
+        {
+            var result = await engine.RecognizeAsync(softBmp);
+            if (result == null || result.Lines == null || result.Lines.Count == 0)
+                return string.Empty;
+            return string.Join(Environment.NewLine, result.Lines.Select(l => l.Text)).Trim();
+        }
+
+        private static global::Windows.Media.Ocr.OcrEngine? TryCreateEngineForLanguage(
+            System.Collections.Generic.IReadOnlyList<global::Windows.Globalization.Language>? langs,
+            string languageCode)
+        {
+            if (langs == null || langs.Count == 0 || string.IsNullOrWhiteSpace(languageCode))
+                return null;
+
+            string code = languageCode.Trim();
+            string prefix = code.Split('-')[0];
+
+            var match = langs.FirstOrDefault(l => string.Equals(l.LanguageTag, code, StringComparison.OrdinalIgnoreCase))
+                        ?? langs.FirstOrDefault(l => l.LanguageTag.StartsWith(prefix + "-", StringComparison.OrdinalIgnoreCase))
+                        ?? langs.FirstOrDefault(l => string.Equals(l.LanguageTag, prefix, StringComparison.OrdinalIgnoreCase))
+                        ?? langs.FirstOrDefault(l => l.LanguageTag.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+
+            if (match == null) return null;
+            try
+            {
+                return global::Windows.Media.Ocr.OcrEngine.TryCreateFromLanguage(match);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string PickBestOcrCandidate(string ruText, string enText)
+        {
+            var ruStats = ScoreOcrText(ruText);
+            var enStats = ScoreOcrText(enText);
+
+            if (ruStats.CyrChars >= 4 &&
+                ruStats.CyrChars >= enStats.LatChars * 0.45 &&
+                (ruStats.MixedWords == 0 || ruStats.Score >= enStats.Score))
+            {
+                return ruText;
+            }
+
+            if (enStats.Score > ruStats.Score)
+                return enText;
+
+            return ruStats.Score >= enStats.Score ? ruText : enText;
+        }
+
+        private static (int Score, int CyrChars, int LatChars, int MixedWords) ScoreOcrText(string text)
+        {
+            int cyrChars = 0, latChars = 0, cleanWords = 0, mixedWords = 0;
+            var words = text.Split(new[] { ' ', '\t', '\r', '\n', ',', '.', '!', '?', ';', ':', '"', '\'', '(', ')', '[', ']' },
+                StringSplitOptions.RemoveEmptyEntries);
+
+            foreach (var word in words)
+            {
+                bool hasCyr = false, hasLat = false;
+                foreach (char ch in word)
+                {
+                    if ((ch >= '\u0400' && ch <= '\u04FF') || ch == 'ё' || ch == 'Ё') { hasCyr = true; cyrChars++; }
+                    else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) { hasLat = true; latChars++; }
+                }
+                if (hasCyr && hasLat) mixedWords++;
+                else if (hasCyr || hasLat) cleanWords++;
+            }
+
+            int score = cleanWords * 6 + cyrChars + latChars - mixedWords * 12;
+            return (score, cyrChars, latChars, mixedWords);
         }
 
         private static global::Windows.Media.Ocr.OcrEngine? CreateBestOcrEngine()

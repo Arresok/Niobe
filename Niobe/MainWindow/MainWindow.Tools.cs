@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -8,9 +9,11 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Niobe.Helpers;
 using Niobe.Services;
+using Niobe.Windows;
 
 namespace Niobe
 {
@@ -215,6 +218,166 @@ namespace Niobe
             }
         }
 
+        private static readonly HashSet<string> ImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"
+        };
+
+        private static bool HasImageFileDrop(IDataObject data)
+        {
+            return TryGetFirstImageFileFromDrop(data, out _);
+        }
+
+        private static bool TryGetFirstImageFileFromDrop(IDataObject data, out string imagePath)
+        {
+            imagePath = string.Empty;
+            if (!data.GetDataPresent(DataFormats.FileDrop)) return false;
+            if (data.GetData(DataFormats.FileDrop) is not string[] paths) return false;
+            foreach (var p in paths)
+            {
+                if (!string.IsNullOrWhiteSpace(p) &&
+                    File.Exists(p) &&
+                    ImageExtensions.Contains(Path.GetExtension(p)))
+                {
+                    imagePath = p;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private void HighlightTranslateDropZone(bool active)
+        {
+            if (ToolsTranslateInputCard == null) return;
+            if (active)
+            {
+                ToolsTranslateInputCard.BorderBrush = UiBrushes.Get(Color.FromRgb(142, 162, 255));
+                ToolsTranslateInputCard.BorderThickness = new Thickness(1.6);
+            }
+            else
+            {
+                ToolsTranslateInputCard.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
+                ToolsTranslateInputCard.BorderThickness = new Thickness(1);
+            }
+        }
+
+        private static bool TryGetClipboardBitmap(out BitmapSource? bitmap, out string sourceLabel)
+        {
+            bitmap = null;
+            sourceLabel = "Фото";
+            try
+            {
+                if (Clipboard.ContainsImage())
+                {
+                    // Prefer lossless PNG stream if present in clipboard
+                    try
+                    {
+                        if (Clipboard.GetData("PNG") is Stream pngStream)
+                        {
+                            using var ms = new MemoryStream();
+                            pngStream.CopyTo(ms);
+                            ms.Position = 0;
+                            var frame = BitmapFrame.Create(ms, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+                            frame.Freeze();
+                            bitmap = frame;
+                            sourceLabel = "Фото";
+                            return true;
+                        }
+                    }
+                    catch { }
+
+                    var img = Clipboard.GetImage();
+                    if (img != null)
+                    {
+                        img.Freeze();
+                        bitmap = img;
+                        sourceLabel = "Фото";
+                        return true;
+                    }
+                }
+
+                if (Clipboard.ContainsFileDropList())
+                {
+                    var files = Clipboard.GetFileDropList();
+                    foreach (var f in files)
+                    {
+                        if (!string.IsNullOrWhiteSpace(f) &&
+                            File.Exists(f) &&
+                            ImageExtensions.Contains(Path.GetExtension(f)))
+                        {
+                            var bmp = LoadBitmapFromFile(f);
+                            if (bmp != null)
+                            {
+                                bitmap = bmp;
+                                sourceLabel = Path.GetFileName(f);
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        private static BitmapSource? LoadBitmapFromFile(string path)
+        {
+            try
+            {
+                var bmp = new BitmapImage();
+                bmp.BeginInit();
+                bmp.CacheOption = BitmapCacheOption.OnLoad;
+                bmp.UriSource = new Uri(path, UriKind.Absolute);
+                bmp.EndInit();
+                bmp.Freeze();
+                return bmp;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private async Task TranslateImageFileAsync(string path)
+        {
+            var bmp = LoadBitmapFromFile(path);
+            if (bmp == null)
+            {
+                ToolsTranslateStatusText.Text = "Не удалось открыть изображение";
+                return;
+            }
+            await TranslateBitmapAsync(bmp, Path.GetFileName(path));
+        }
+
+        private async Task TranslateBitmapAsync(BitmapSource bitmap, string sourceTag)
+        {
+            _translateDebounceTimer?.Stop();
+            _translateCts?.Cancel();
+
+            ToolsTranslateStatusText.Text = $"Распознавание ({sourceTag})...";
+            var ocr = await OcrService.RecognizeBitmapAsync(bitmap, _translateSourceCode);
+            if (!ocr.Success || string.IsNullOrWhiteSpace(ocr.Text))
+            {
+                ToolsTranslateStatusText.Text = ocr.Error ?? "Текст на изображении не найден";
+                return;
+            }
+
+            _isSuppressingTranslateEvent = true;
+            ToolsTranslateInput.Text = ocr.Text.Trim();
+            ToolsTranslateInput.CaretIndex = ToolsTranslateInput.Text.Length;
+            _isSuppressingTranslateEvent = false;
+            UpdateTranslateInputChrome();
+
+            ToolsTranslateStatusText.Text = $"Распознано ({sourceTag}) · перевод...";
+            await ExecuteTranslateAsync();
+        }
+
+        private void ToolsTranslateScreen_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            _ = LaunchNiobeCaptureAsync(CaptureOverlayMode.Ocr, CaptureOcrTarget.Translator);
+        }
+
         private void ToolsTranslatePaste_Click(object sender, MouseButtonEventArgs e)
         {
             try
@@ -231,7 +394,12 @@ namespace Niobe
                         return;
                     }
                 }
-                ToolsTranslateStatusText.Text = "В буфере нет текста";
+                if (TryGetClipboardBitmap(out var bmp, out var tag) && bmp != null)
+                {
+                    _ = TranslateBitmapAsync(bmp, tag);
+                    return;
+                }
+                ToolsTranslateStatusText.Text = "В буфере нет текста или фото";
             }
             catch
             {
@@ -292,7 +460,20 @@ namespace Niobe
 
         private void ToolsTranslateInput_PreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            {
+                try
+                {
+                    if (!Clipboard.ContainsText() && TryGetClipboardBitmap(out var bmp, out var tag) && bmp != null)
+                    {
+                        e.Handled = true;
+                        _ = TranslateBitmapAsync(bmp, tag);
+                        return;
+                    }
+                }
+                catch { }
+            }
+            else if (e.Key == Key.Enter && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
                 e.Handled = true;
                 _translateDebounceTimer?.Stop();

@@ -20,11 +20,14 @@ namespace Niobe
             Wifi,
             Bluetooth,
             Display,
-            Power
+            Power,
+            AutoPause
         }
 
         private readonly ConnectivityService _connectivityService = new();
         private readonly DisplayBrightnessService _brightnessService = new();
+        private readonly MusicAutoPauseService _musicAutoPauseService = new();
+        private MusicAutoPauseSnapshot? _lastAutoPauseSnapshot;
         private ControlsSection _controlsSection = ControlsSection.Wifi;
         private WifiStatusSnapshot? _lastWifiSnapshot;
         private BluetoothStatusSnapshot? _lastBtSnapshot;
@@ -275,10 +278,70 @@ namespace Niobe
             await RefreshControlsSnapshotsAsync(rescanWifi: false);
         }
 
+        private void InitializeMusicAutoPause()
+        {
+            _musicAutoPauseService.StateChanged += snap =>
+            {
+                Dispatcher.BeginInvoke(() =>
+                {
+                    _lastAutoPauseSnapshot = snap;
+                    if (_activeTabIndex == 3)
+                        RenderControlsTabUI();
+                });
+            };
+            _musicAutoPauseService.Configure(
+                _settings.EnableMusicAutoPause,
+                _settings.MusicAutoPauseVideoCooldownMs,
+                _settings.MusicAutoPauseSilenceCooldownMs);
+            _lastAutoPauseSnapshot = _musicAutoPauseService.CurrentSnapshot;
+        }
+
+        private void DisposeMusicAutoPause()
+        {
+            try { _musicAutoPauseService.Dispose(); } catch { }
+        }
+
+        private void ControlsSelectAutoPause_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            if (_controlsSection == ControlsSection.AutoPause) return;
+            CloseWifiPasswordInput();
+            StopBluetoothNearbyScan();
+            _controlsSection = ControlsSection.AutoPause;
+            HideControlsBanner();
+            RenderControlsTabUI();
+            _ = _musicAutoPauseService.RefreshSnapshotNowAsync();
+        }
+
+        private void ControlsAutoPauseToggle_Click(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            SetMusicAutoPauseEnabled(!_settings.EnableMusicAutoPause);
+        }
+
+        private void SetMusicAutoPauseEnabled(bool enabled)
+        {
+            _settings.EnableMusicAutoPause = enabled;
+            _settingsService.Save();
+            _musicAutoPauseService.Configure(
+                enabled,
+                _settings.MusicAutoPauseVideoCooldownMs,
+                _settings.MusicAutoPauseSilenceCooldownMs);
+            _lastAutoPauseSnapshot = _musicAutoPauseService.CurrentSnapshot;
+            if (enabled)
+                _ = _musicAutoPauseService.RefreshSnapshotNowAsync();
+            RenderControlsTabUI();
+        }
+
         private void ControlsRefreshActive_Click(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
             HideControlsBanner();
+            if (_controlsSection == ControlsSection.AutoPause)
+            {
+                _ = _musicAutoPauseService.RefreshSnapshotNowAsync();
+                return;
+            }
             _ = RefreshControlsSnapshotsAsync(rescanWifi: _controlsSection == ControlsSection.Wifi);
             _ = RefreshPingAsync();
         }
@@ -432,10 +495,12 @@ namespace Niobe
             Color btColor = theme.IsLight ? Color.FromRgb(42, 92, 224) : Color.FromRgb(142, 162, 255);
             Color audioColor = theme.IsLight ? Color.FromRgb(16, 118, 200) : Color.FromRgb(90, 200, 250);
             Color powerColor = theme.IsLight ? Color.FromRgb(210, 112, 0) : Color.FromRgb(255, 159, 10);
+            Color autoPauseColor = theme.IsLight ? Color.FromRgb(138, 56, 208) : Color.FromRgb(191, 90, 242);
 
             // 1. Update left selector cards & toggles
             bool wifiOn = _lastWifiSnapshot?.IsRadioOn == true && _lastWifiSnapshot?.HasAdapter == true;
             bool btOn = _lastBtSnapshot?.IsRadioOn == true && _lastBtSnapshot?.HasAdapter == true;
+            bool autoPauseOn = _settings.EnableMusicAutoPause;
 
             StyleSelectorCard(ControlsWifiCard, _controlsSection == ControlsSection.Wifi, theme, accent);
             StyleSelectorCard(ControlsBtCard, _controlsSection == ControlsSection.Bluetooth, theme, accent);
@@ -443,9 +508,12 @@ namespace Niobe
                 StyleSelectorCard(ControlsDisplayCard, _controlsSection == ControlsSection.Display, theme, accent);
             if (ControlsPowerCard != null)
                 StyleSelectorCard(ControlsPowerCard, _controlsSection == ControlsSection.Power, theme, accent);
+            if (ControlsAutoPauseCard != null)
+                StyleSelectorCard(ControlsAutoPauseCard, _controlsSection == ControlsSection.AutoPause, theme, accent);
 
             StyleToggleSwitch(ControlsWifiToggleTrack, ControlsWifiToggleKnob, wifiOn, wifiColor, theme);
             StyleToggleSwitch(ControlsBtToggleTrack, ControlsBtToggleKnob, btOn, btColor, theme);
+            StyleToggleSwitch(ControlsAutoPauseToggleTrack, ControlsAutoPauseToggleKnob, autoPauseOn, autoPauseColor, theme);
 
             if (ControlsWifiIcon != null)
                 ControlsWifiIcon.Foreground = UiBrushes.Get(wifiOn ? wifiColor : theme.TextMuted);
@@ -455,6 +523,12 @@ namespace Niobe
                 ControlsDisplayIcon.Foreground = UiBrushes.Get(audioColor);
             if (ControlsPowerIcon != null)
                 ControlsPowerIcon.Foreground = UiBrushes.Get(_pcShutdownTargetUtc.HasValue ? powerColor : theme.TextSecondary);
+            if (ControlsAutoPauseIcon != null)
+                ControlsAutoPauseIcon.Foreground = UiBrushes.Get(autoPauseOn ? autoPauseColor : theme.TextMuted);
+            if (ControlsAutoPauseStatusText != null)
+            {
+                ControlsAutoPauseStatusText.Text = _lastAutoPauseSnapshot?.RailStatus ?? (autoPauseOn ? "Активно" : "Выключено");
+            }
 
             if (ControlsWifiStatusText != null)
             {
@@ -577,7 +651,281 @@ namespace Niobe
                         ControlsDetailSubtitle.Text = _pcShutdownTargetUtc.HasValue ? "Запланировано автоматическое выключение" : "Таймер выключения и перезагрузка";
                     RenderPowerDetailPanel(theme, accent, powerColor);
                     break;
+
+                case ControlsSection.AutoPause:
+                    if (ControlsDetailIcon != null) { ControlsDetailIcon.Text = "\uEC4F"; ControlsDetailIcon.Foreground = UiBrushes.Get(autoPauseColor); }
+                    if (ControlsDetailTitle != null) ControlsDetailTitle.Text = "Умная автопауза";
+                    if (ControlsDetailSubtitle != null)
+                        ControlsDetailSubtitle.Text = _lastAutoPauseSnapshot?.DetailStatus ?? (_settings.EnableMusicAutoPause ? "Отслеживание плееров и браузеров" : "Выключено");
+                    RenderAutoPauseDetailPanel(theme, accent, autoPauseColor);
+                    break;
             }
+        }
+
+        private void RenderAutoPauseDetailPanel(ThemePalette theme, Color accent, Color autoPauseColor)
+        {
+            ControlsDetailListPanel.Children.Clear();
+            var snap = _lastAutoPauseSnapshot ?? _musicAutoPauseService.CurrentSnapshot;
+            bool isOn = _settings.EnableMusicAutoPause;
+
+            // 1. Status & Master Switch Card
+            var statusCard = new Border
+            {
+                Background = isOn
+                    ? UiBrushes.Get(Color.FromArgb(26, autoPauseColor.R, autoPauseColor.G, autoPauseColor.B))
+                    : UiBrushes.Get(theme.TileBg),
+                BorderBrush = isOn
+                    ? UiBrushes.Get(Color.FromArgb(115, autoPauseColor.R, autoPauseColor.G, autoPauseColor.B))
+                    : UiBrushes.Get(theme.TileBorder),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(11, 9, 11, 9),
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+
+            var statusGrid = new Grid();
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var statusInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            statusInfo.Children.Add(new TextBlock
+            {
+                Text = isOn ? (snap.IsPausedByService ? $"Пауза: {snap.ActivePlayerName}" : "Автопауза активна") : "Автопауза выключена",
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(theme.TextPrimary)
+            });
+            statusInfo.Children.Add(new TextBlock
+            {
+                Text = !string.IsNullOrWhiteSpace(snap.LastTriggerText)
+                    ? snap.LastTriggerText
+                    : "Останавливает любой плеер при видео или звуке в любом браузере",
+                FontSize = 10,
+                Foreground = UiBrushes.Get(theme.TextMuted),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 2, 8, 0)
+            });
+            statusGrid.Children.Add(statusInfo);
+
+            var toggleBtn = new Border
+            {
+                Height = 26,
+                Padding = new Thickness(11, 0, 11, 0),
+                CornerRadius = new CornerRadius(8),
+                Background = isOn ? UiBrushes.Get(theme.InnerBg) : UiBrushes.Get(autoPauseColor),
+                BorderBrush = isOn ? UiBrushes.Get(theme.CardBorder) : UiBrushes.Get(autoPauseColor),
+                BorderThickness = new Thickness(1),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand,
+                Child = new TextBlock
+                {
+                    Text = isOn ? "Выключить" : "Включить",
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = isOn ? UiBrushes.Get(theme.TextPrimary) : Brushes.White,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+            };
+            toggleBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                SetMusicAutoPauseEnabled(!isOn);
+            };
+            Grid.SetColumn(toggleBtn, 1);
+            statusGrid.Children.Add(toggleBtn);
+            statusCard.Child = statusGrid;
+            ControlsDetailListPanel.Children.Add(statusCard);
+
+            // 2. Video pause cooldown presets
+            ControlsDetailListPanel.Children.Add(new TextBlock
+            {
+                Text = "ПАУЗА ВИДЕО В БРАУЗЕРЕ (ЗАДЕРЖКА ВОЗОБНОВЛЕНИЯ)",
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(theme.TextMuted),
+                Margin = new Thickness(2, 0, 0, 5)
+            });
+            var videoWrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            foreach (var preset in new[] { (Ms: 500, Label: "0.5 сек"), (Ms: 1000, Label: "1 сек"), (Ms: 2000, Label: "2 сек") })
+            {
+                var cap = preset;
+                bool active = _settings.MusicAutoPauseVideoCooldownMs == cap.Ms;
+                var chip = new Border
+                {
+                    Height = 26,
+                    Padding = new Thickness(11, 0, 11, 0),
+                    CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Background = active ? UiBrushes.Get(Color.FromArgb(40, autoPauseColor.R, autoPauseColor.G, autoPauseColor.B)) : UiBrushes.Get(theme.TileBg),
+                    BorderBrush = active ? UiBrushes.Get(autoPauseColor) : UiBrushes.Get(theme.TileBorder),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Child = new TextBlock
+                    {
+                        Text = cap.Label,
+                        FontSize = 10.5,
+                        FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold,
+                        Foreground = UiBrushes.Get(active ? autoPauseColor : theme.TextPrimary),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                chip.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _settings.MusicAutoPauseVideoCooldownMs = cap.Ms;
+                    _settingsService.Save();
+                    _musicAutoPauseService.Configure(_settings.EnableMusicAutoPause, cap.Ms, _settings.MusicAutoPauseSilenceCooldownMs);
+                    RenderControlsTabUI();
+                };
+                videoWrap.Children.Add(chip);
+            }
+            ControlsDetailListPanel.Children.Add(videoWrap);
+
+            // 3. Non-SMTC silence cooldown presets
+            ControlsDetailListPanel.Children.Add(new TextBlock
+            {
+                Text = "ЗВУКИ БЕЗ ВИДЕОПЛЕЕРА (ТИШИНА)",
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(theme.TextMuted),
+                Margin = new Thickness(2, 0, 0, 5)
+            });
+            var silenceWrap = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+            foreach (var preset in new[] { (Ms: 1500, Label: "1.5 сек"), (Ms: 2500, Label: "2.5 сек"), (Ms: 4000, Label: "4 сек") })
+            {
+                var cap = preset;
+                bool active = _settings.MusicAutoPauseSilenceCooldownMs == cap.Ms;
+                var chip = new Border
+                {
+                    Height = 26,
+                    Padding = new Thickness(11, 0, 11, 0),
+                    CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 6, 4),
+                    Background = active ? UiBrushes.Get(Color.FromArgb(40, autoPauseColor.R, autoPauseColor.G, autoPauseColor.B)) : UiBrushes.Get(theme.TileBg),
+                    BorderBrush = active ? UiBrushes.Get(autoPauseColor) : UiBrushes.Get(theme.TileBorder),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Child = new TextBlock
+                    {
+                        Text = cap.Label,
+                        FontSize = 10.5,
+                        FontWeight = active ? FontWeights.Bold : FontWeights.SemiBold,
+                        Foreground = UiBrushes.Get(active ? autoPauseColor : theme.TextPrimary),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                chip.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    _settings.MusicAutoPauseSilenceCooldownMs = cap.Ms;
+                    _settingsService.Save();
+                    _musicAutoPauseService.Configure(_settings.EnableMusicAutoPause, _settings.MusicAutoPauseVideoCooldownMs, cap.Ms);
+                    RenderControlsTabUI();
+                };
+                silenceWrap.Children.Add(chip);
+            }
+            ControlsDetailListPanel.Children.Add(silenceWrap);
+
+            // 4. Detected active SMTC sessions
+            ControlsDetailListPanel.Children.Add(new TextBlock
+            {
+                Text = "ОБНАРУЖЕННЫЕ МЕДИА-СЕССИИ",
+                FontSize = 9.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = UiBrushes.Get(theme.TextMuted),
+                Margin = new Thickness(2, 0, 0, 5)
+            });
+
+            if (snap.DetectedSessions.Count == 0)
+            {
+                ControlsDetailListPanel.Children.Add(new Border
+                {
+                    Background = UiBrushes.Get(theme.TileBg),
+                    BorderBrush = UiBrushes.Get(theme.TileBorder),
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(9),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Margin = new Thickness(0, 0, 0, 6),
+                    Child = new TextBlock
+                    {
+                        Text = "Активных плееров и браузеров с медиа пока нет. Запустите музыку или видео.",
+                        FontSize = 10.5,
+                        Foreground = UiBrushes.Get(theme.TextMuted),
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                });
+            }
+            else
+            {
+                foreach (var s in snap.DetectedSessions)
+                {
+                    bool playing = s.StatusLabel == "Играет";
+                    Color badgeCol = s.RoleLabel == "Плеер" ? autoPauseColor : accent;
+                    var row = new Border
+                    {
+                        Background = UiBrushes.Get(theme.TileBg),
+                        BorderBrush = UiBrushes.Get(theme.TileBorder),
+                        BorderThickness = new Thickness(1),
+                        CornerRadius = new CornerRadius(9),
+                        Padding = new Thickness(10, 6, 10, 6),
+                        Margin = new Thickness(0, 0, 0, 5)
+                    };
+                    var g = new Grid();
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                    var left = new StackPanel();
+                    left.Children.Add(new TextBlock
+                    {
+                        Text = $"{s.DisplayName}  ·  {s.RoleLabel}",
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = UiBrushes.Get(theme.TextPrimary),
+                        TextTrimming = TextTrimming.CharacterEllipsis
+                    });
+                    if (!string.IsNullOrWhiteSpace(s.Title))
+                    {
+                        left.Children.Add(new TextBlock
+                        {
+                            Text = s.Title,
+                            FontSize = 9.5,
+                            Foreground = UiBrushes.Get(theme.TextMuted),
+                            TextTrimming = TextTrimming.CharacterEllipsis
+                        });
+                    }
+                    g.Children.Add(left);
+
+                    var statusBadge = new Border
+                    {
+                        CornerRadius = new CornerRadius(6),
+                        Padding = new Thickness(7, 2, 7, 2),
+                        Background = UiBrushes.Get(Color.FromArgb(30, badgeCol.R, badgeCol.G, badgeCol.B)),
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Child = new TextBlock
+                        {
+                            Text = s.StatusLabel,
+                            FontSize = 9.5,
+                            FontWeight = FontWeights.Bold,
+                            Foreground = UiBrushes.Get(playing ? badgeCol : theme.TextSecondary)
+                        }
+                    };
+                    Grid.SetColumn(statusBadge, 1);
+                    g.Children.Add(statusBadge);
+                    row.Child = g;
+                    ControlsDetailListPanel.Children.Add(row);
+                }
+            }
+
+            // 5. Supported apps hint
+            ControlsDetailListPanel.Children.Add(new TextBlock
+            {
+                Text = "Плееры: Spotify, Яндекс Музыка, Apple Music, YT Music, VK Музыка, Deezer, Tidal, SoundCloud, AIMP, foobar2000, MusicBee и др.\nБраузеры: Opera/GX, Chrome, Edge, Firefox, Яндекс Браузер, Brave, Vivaldi, Arc, Zen и др.",
+                FontSize = 9.5,
+                Foreground = UiBrushes.Get(theme.TextMuted),
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 14,
+                Margin = new Thickness(2, 4, 2, 0)
+            });
         }
 
         private void StyleSelectorCard(Border card, bool active, ThemePalette theme, Color accent)

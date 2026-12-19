@@ -666,6 +666,11 @@ namespace Niobe
             {
                 Win32.SetActivatable(_hWnd, true);
             }
+            if (_activeTabIndex == 7)
+            {
+                _totpUiTimer?.Start();
+                UpdateTotpCodesTick();
+            }
             UpdatePlaybackTimelineTimerState();
             UpdateRenderLoopState();
 
@@ -722,6 +727,7 @@ namespace Niobe
             CloseImagePreview();
             CloseWifiPasswordInput();
             StopBluetoothNearbyScan();
+            StopActionsTabTimer();
             if (_activeTabIndex == 6) Keyboard.ClearFocus();
             if (_hWnd != IntPtr.Zero) Win32.SetActivatable(_hWnd, false);
             _isExpanded = false;

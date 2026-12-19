@@ -1,0 +1,223 @@
+<Window x:Class="Niobe.Windows.QuickActionEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Настройка кнопки"
+        Width="490" Height="495"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <FontFamily x:Key="FluentIconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+        <SolidColorBrush x:Key="DlgBg" Color="#0A0A0D"/>
+        <SolidColorBrush x:Key="DlgCard" Color="#141418"/>
+        <SolidColorBrush x:Key="DlgInput" Color="#0E0E12"/>
+        <SolidColorBrush x:Key="DlgBorder" Color="#25252D"/>
+        <SolidColorBrush x:Key="DlgText" Color="#F4F4F7"/>
+        <SolidColorBrush x:Key="DlgSub" Color="#A0A0AE"/>
+        <SolidColorBrush x:Key="DlgMuted" Color="#72727F"/>
+    </Window.Resources>
+
+    <Border Background="{StaticResource DlgBg}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1.2" CornerRadius="18" ClipToBounds="True">
+        <Grid Margin="18,14,18,16">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Draggable Header -->
+            <Grid Grid.Row="0" Margin="0,0,0,12" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="28" Height="28" CornerRadius="8" Background="#171A26" BorderBrush="#2B3048" BorderThickness="1" Margin="0,0,9,0">
+                        <TextBlock Text="&#xE945;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="13" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="DialogTitleText" Text="Новая быстрая кнопка" FontSize="14" FontWeight="Bold" Foreground="{StaticResource DlgText}"/>
+                        <TextBlock Text="Выберите тип действия и настройте параметры" FontSize="10.5" Foreground="{StaticResource DlgMuted}"/>
+                    </StackPanel>
+                </StackPanel>
+                <Border Width="28" Height="28" CornerRadius="9" Background="{StaticResource DlgCard}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                        HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" MouseLeftButtonDown="Close_Click">
+                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource FluentIconFont}" Foreground="{StaticResource DlgSub}" FontSize="10.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+
+            <!-- Kind Selector Chips -->
+            <WrapPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
+                <Border x:Name="KindResBtn" Height="28" Padding="10,0" CornerRadius="8" Margin="0,0,5,5" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="KindRes_Click">
+                    <TextBlock Text="Экран" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                </Border>
+                <Border x:Name="KindLaunchBtn" Height="28" Padding="10,0" CornerRadius="8" Margin="0,0,5,5" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="KindLaunch_Click">
+                    <TextBlock Text="Запуск / Скрипт" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                </Border>
+                <Border x:Name="KindAudioBtn" Height="28" Padding="10,0" CornerRadius="8" Margin="0,0,5,5" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="KindAudio_Click">
+                    <TextBlock Text="Аудио" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                </Border>
+                <Border x:Name="KindUrlBtn" Height="28" Padding="10,0" CornerRadius="8" Margin="0,0,5,5" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="KindUrl_Click">
+                    <TextBlock Text="Сайт" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                </Border>
+                <Border x:Name="KindSnippetBtn" Height="28" Padding="10,0" CornerRadius="8" Margin="0,0,0,5" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="KindSnippet_Click">
+                    <TextBlock Text="Текст" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                </Border>
+            </WrapPanel>
+
+            <!-- Common: Name & Accent Color -->
+            <Border Grid.Row="2" Background="{StaticResource DlgCard}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <TextBlock Text="Название кнопки" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                        <TextBox x:Name="NameBox" Height="30" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}"
+                                 BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="8,0" FontSize="11.5" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Bottom">
+                        <TextBlock Text="Цвет" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,5"/>
+                        <StackPanel x:Name="ColorDotsPanel" Orientation="Horizontal"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Dynamic Per-Kind Panel -->
+            <Border Grid.Row="3" Background="{StaticResource DlgCard}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" CornerRadius="12" Padding="12,11">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <Grid>
+                        <!-- DisplayResolution -->
+                        <StackPanel x:Name="PanelResolution" Visibility="Visible">
+                            <TextBlock Text="Монитор" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                            <Border x:Name="MonitorPickerBtn" Height="32" Margin="0,0,0,8" CornerRadius="8" Padding="10,0"
+                                    Background="{StaticResource DlgInput}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                                    Cursor="Hand" MouseLeftButtonDown="MonitorPicker_Click">
+                                <Grid VerticalAlignment="Center">
+                                    <TextBlock x:Name="MonitorPickerText" Text="Выберите монитор" FontSize="11.5" Foreground="{StaticResource DlgText}" TextTrimming="CharacterEllipsis" Margin="0,0,18,0"/>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="9" Foreground="{StaticResource DlgMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="Быстрый выбор из поддерживаемых режимов" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                            <Border x:Name="ModePickerBtn" Height="32" Margin="0,0,0,8" CornerRadius="8" Padding="10,0"
+                                    Background="{StaticResource DlgInput}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                                    Cursor="Hand" MouseLeftButtonDown="ModePicker_Click">
+                                <Grid VerticalAlignment="Center">
+                                    <TextBlock x:Name="ModePickerText" Text="Выберите разрешение" FontSize="11.5" Foreground="{StaticResource DlgText}" TextTrimming="CharacterEllipsis" Margin="0,0,18,0"/>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="9" Foreground="{StaticResource DlgMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="Целевое разрешение (например, 1920 × 1440)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                            <UniformGrid Columns="3" Margin="0,0,0,8">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="Ширина" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="TargetWBox" Height="28" Text="1920" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Margin="2,0,2,0">
+                                    <TextBlock Text="Высота" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="TargetHBox" Height="28" Text="1440" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Margin="4,0,0,0">
+                                    <TextBlock Text="Гц (0 = макс)" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="TargetHzBox" Height="28" Text="0" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                            </UniformGrid>
+
+                            <TextBlock Text="Возврат при повторном нажатии (автоматически родное)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                            <UniformGrid Columns="3">
+                                <StackPanel Margin="0,0,4,0">
+                                    <TextBlock Text="Ширина" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="RestoreWBox" Height="28" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Margin="2,0,2,0">
+                                    <TextBlock Text="Высота" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="RestoreHBox" Height="28" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel Margin="4,0,0,0">
+                                    <TextBlock Text="Гц" FontSize="9.5" Foreground="{StaticResource DlgMuted}"/>
+                                    <TextBox x:Name="RestoreHzBox" Height="28" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="7,0" VerticalContentAlignment="Center"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
+
+                        <!-- LaunchOrScript -->
+                        <StackPanel x:Name="PanelLaunch" Visibility="Collapsed">
+                            <TextBlock Text="Путь к программе / файлу / папке или команда (префикс ps: для PowerShell)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3" TextWrapping="Wrap"/>
+                            <Grid Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="PathBox" Height="30" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="8,0" VerticalContentAlignment="Center"/>
+                                <Border Grid.Column="1" Height="30" Padding="10,0" CornerRadius="7" Margin="6,0,0,0" Background="#1D1D24" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Cursor="Hand" MouseLeftButtonDown="BrowseFile_Click">
+                                    <TextBlock Text="Обзор..." FontSize="10.5" Foreground="{StaticResource DlgText}" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                            <TextBlock Text="Аргументы запуска (необязательно)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,3"/>
+                            <TextBox x:Name="ArgsBox" Height="30" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="8,0" VerticalContentAlignment="Center" Margin="0,0,0,10"/>
+                            <CheckBox x:Name="IsShellCheck" Content="Выполнить как скрипт (CMD / PowerShell)" Foreground="{StaticResource DlgText}" FontSize="11" Margin="0,0,0,6"/>
+                            <CheckBox x:Name="RunHiddenCheck" Content="Скрыть окно консоли" Foreground="{StaticResource DlgText}" FontSize="11" IsChecked="True"/>
+                        </StackPanel>
+
+                        <!-- AudioOutputToggle -->
+                        <StackPanel x:Name="PanelAudio" Visibility="Collapsed">
+                            <TextBlock Text="Устройство вывода A (например, Наушники)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,4"/>
+                            <Border x:Name="AudioAPickerBtn" Height="32" Margin="0,0,0,12" CornerRadius="8" Padding="10,0"
+                                    Background="{StaticResource DlgInput}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                                    Cursor="Hand" MouseLeftButtonDown="AudioAPicker_Click">
+                                <Grid VerticalAlignment="Center">
+                                    <TextBlock x:Name="AudioAPickerText" Text="Выберите устройство" FontSize="11.5" Foreground="{StaticResource DlgText}" TextTrimming="CharacterEllipsis" Margin="0,0,18,0"/>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="9" Foreground="{StaticResource DlgMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="Устройство вывода B (например, Колонки)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,4"/>
+                            <Border x:Name="AudioBPickerBtn" Height="32" Margin="0,0,0,10" CornerRadius="8" Padding="10,0"
+                                    Background="{StaticResource DlgInput}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                                    Cursor="Hand" MouseLeftButtonDown="AudioBPicker_Click">
+                                <Grid VerticalAlignment="Center">
+                                    <TextBlock x:Name="AudioBPickerText" Text="Выберите устройство" FontSize="11.5" Foreground="{StaticResource DlgText}" TextTrimming="CharacterEllipsis" Margin="0,0,18,0"/>
+                                    <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="9" Foreground="{StaticResource DlgMuted}" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                            <TextBlock Text="Повторный клик по кнопке будет переключать звук между выбранными устройствами." FontSize="10" Foreground="{StaticResource DlgMuted}" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <!-- OpenUrl -->
+                        <StackPanel x:Name="PanelUrl" Visibility="Collapsed">
+                            <TextBlock Text="Ссылка на сайт (URL)" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="UrlBox" Height="32" Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="8,0" VerticalContentAlignment="Center" Margin="0,0,0,8"/>
+                            <TextBlock Text="Например: github.com, youtube.com, localhost:3000" FontSize="10" Foreground="{StaticResource DlgMuted}"/>
+                        </StackPanel>
+
+                        <!-- CopySnippet -->
+                        <StackPanel x:Name="PanelSnippet" Visibility="Collapsed">
+                            <TextBlock Text="Текст для быстрого копирования в буфер" FontSize="10.5" Foreground="{StaticResource DlgSub}" Margin="0,0,0,4"/>
+                            <TextBox x:Name="SnippetBox" Height="110" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"
+                                     Background="{StaticResource DlgInput}" Foreground="{StaticResource DlgText}" CaretBrush="{StaticResource DlgText}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1" Padding="8,6"/>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Footer -->
+            <Grid Grid.Row="4" Margin="0,12,0,0">
+                <TextBlock x:Name="ErrorText" Text="" FontSize="10.5" Foreground="#FF6961" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Border Height="32" Padding="14,0" CornerRadius="9" Background="{StaticResource DlgCard}" BorderBrush="{StaticResource DlgBorder}" BorderThickness="1"
+                            Margin="0,0,8,0" Cursor="Hand" MouseLeftButtonDown="Close_Click">
+                        <TextBlock Text="Отмена" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource DlgSub}" VerticalAlignment="Center"/>
+                    </Border>
+                    <Border Height="32" Padding="16,0" CornerRadius="9" Background="#8EA2FF" Cursor="Hand" MouseLeftButtonDown="Save_Click">
+                        <TextBlock Text="Сохранить" FontSize="11.5" FontWeight="Bold" Foreground="#0A0A0D" VerticalAlignment="Center"/>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

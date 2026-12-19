@@ -44,6 +44,7 @@ namespace Niobe
             if (TimerTabView != null) TimerTabView.Visibility = (index == 4) ? Visibility.Visible : Visibility.Collapsed;
             if (WeatherTabView != null) WeatherTabView.Visibility = (index == 5) ? Visibility.Visible : Visibility.Collapsed;
             if (ToolsTabView != null) ToolsTabView.Visibility = (index == 6) ? Visibility.Visible : Visibility.Collapsed;
+            if (ActionsTabView != null) ActionsTabView.Visibility = (index == 7) ? Visibility.Visible : Visibility.Collapsed;
 
             HighlightTabButton(TabMainBtn, index == 0);
             HighlightTabButton(TabClipboardBtn, index == 1);
@@ -52,11 +53,16 @@ namespace Niobe
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, index == 4);
             if (TabWeatherBtn != null) HighlightTabButton(TabWeatherBtn, index == 5);
             if (TabToolsBtn != null) HighlightTabButton(TabToolsBtn, index == 6);
+            if (TabActionsBtn != null) HighlightTabButton(TabActionsBtn, index == 7);
 
             if (index != 3)
             {
                 CloseWifiPasswordInput();
                 StopBluetoothNearbyScan();
+            }
+            if (index != 7)
+            {
+                StopActionsTabTimer();
             }
 
             if (index == 6)
@@ -100,6 +106,10 @@ namespace Niobe
             {
                 OnToolsTabOpened();
             }
+            else if (index == 7)
+            {
+                OnActionsTabOpened();
+            }
 
             UpdateRenderLoopState();
             UpdatePlaybackTimelineTimerState();
@@ -122,6 +132,7 @@ namespace Niobe
         }
 
         private void TabTools_Click(object sender, RoutedEventArgs e) => SwitchTab(6);
+        private void TabActions_Click(object sender, RoutedEventArgs e) => SwitchTab(7);
 
         private void TabWeather_Click(object sender, RoutedEventArgs e) => SwitchTab(5);
 
@@ -273,10 +284,18 @@ namespace Niobe
             return false;
         }
 
-        private async Task LaunchNiobeCaptureAsync(CaptureOverlayMode mode)
+        private enum CaptureOcrTarget
+        {
+            Clipboard,
+            Translator,
+            TotpQr
+        }
+
+        private async Task LaunchNiobeCaptureAsync(CaptureOverlayMode mode, CaptureOcrTarget ocrTarget = CaptureOcrTarget.Clipboard)
         {
             if (_isCaptureInProgress) return;
             _isCaptureInProgress = true;
+            bool returnExpanded = ocrTarget != CaptureOcrTarget.Clipboard;
 
             string screenshotsFolder = NiobeSettingsService.GetEffectiveScreenshotsFolder(_settings);
             CaptureOverlayResult? result = null;
@@ -302,14 +321,34 @@ namespace Niobe
             }
             finally
             {
-                EndHideForScreenCapture(collapseIfUnpinned: true);
+                EndHideForScreenCapture(collapseIfUnpinned: !returnExpanded);
                 _isCaptureInProgress = false;
                 _idleTrimTimer.Stop();
                 _idleTrimTimer.Start();
             }
 
             if (result == null || result.Action == CaptureOverlayAction.Cancelled)
+            {
+                if (ocrTarget == CaptureOcrTarget.Translator)
+                {
+                    Visibility = Visibility.Visible;
+                    if (_hWnd != IntPtr.Zero) Win32.ShowWindow(_hWnd, Win32.SW_SHOW);
+                    SwitchTab(6);
+                    _toolsMode = 0;
+                    UpdateToolsModeUI();
+                    if (!_isExpanded) ExpandNiobe();
+                    EnsureTopmost();
+                }
+                else if (ocrTarget == CaptureOcrTarget.TotpQr)
+                {
+                    Visibility = Visibility.Visible;
+                    if (_hWnd != IntPtr.Zero) Win32.ShowWindow(_hWnd, Win32.SW_SHOW);
+                    SwitchTab(7);
+                    if (!_isExpanded) ExpandNiobe();
+                    EnsureTopmost();
+                }
                 return;
+            }
 
             switch (result.Action)
             {
@@ -341,7 +380,43 @@ namespace Niobe
                     break;
 
                 case CaptureOverlayAction.Ocr:
-                    if (result.CroppedBitmap != null)
+                    if (ocrTarget == CaptureOcrTarget.Translator)
+                    {
+                        Visibility = Visibility.Visible;
+                        if (_hWnd != IntPtr.Zero) Win32.ShowWindow(_hWnd, Win32.SW_SHOW);
+                        SwitchTab(6);
+                        _toolsMode = 0;
+                        UpdateToolsModeUI();
+                        if (!_isExpanded) ExpandNiobe();
+                        EnsureTopmost();
+
+                        if (result.CroppedBitmap != null)
+                        {
+                            await TranslateBitmapAsync(result.CroppedBitmap, "С экрана");
+                        }
+                        else if (ToolsTranslateStatusText != null)
+                        {
+                            ToolsTranslateStatusText.Text = "Не удалось захватить область экрана";
+                        }
+                    }
+                    else if (ocrTarget == CaptureOcrTarget.TotpQr)
+                    {
+                        Visibility = Visibility.Visible;
+                        if (_hWnd != IntPtr.Zero) Win32.ShowWindow(_hWnd, Win32.SW_SHOW);
+                        SwitchTab(7);
+                        if (!_isExpanded) ExpandNiobe();
+                        EnsureTopmost();
+
+                        if (result.CroppedBitmap != null)
+                        {
+                            ImportTotpFromBitmap(result.CroppedBitmap);
+                        }
+                        else
+                        {
+                            ShowActionsFeedback("Не удалось захватить QR с экрана");
+                        }
+                    }
+                    else if (result.CroppedBitmap != null)
                     {
                         var ocr = await OcrService.RecognizeBitmapAsync(result.CroppedBitmap);
                         if (ocr.Success && !string.IsNullOrWhiteSpace(ocr.Text))

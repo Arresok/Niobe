@@ -689,6 +689,12 @@ namespace Niobe
             _isDraggingExternalFile = true;
             _collapseDebounceTimer.Stop();
 
+            if (_isExpanded && _activeTabIndex == 6 && _toolsMode == 0 && HasImageFileDrop(e.Data))
+            {
+                HighlightTranslateDropZone(true);
+                return;
+            }
+
             if (!_isExpanded)
             {
                 ExpandNiobe();
@@ -718,6 +724,7 @@ namespace Niobe
             {
                 _isDraggingExternalFile = false;
                 HighlightShelfDropZone(false);
+                HighlightTranslateDropZone(false);
                 if (!_isPinned && _isExpanded)
                 {
                     _collapseDebounceTimer.Start();
@@ -729,11 +736,17 @@ namespace Niobe
         {
             _isDraggingExternalFile = false;
             HighlightShelfDropZone(false);
+            HighlightTranslateDropZone(false);
 
             if (!e.Data.GetDataPresent(DataFormats.FileDrop))
                 return;
 
             e.Handled = true;
+            if (_isExpanded && _activeTabIndex == 6 && _toolsMode == 0 && TryGetFirstImageFileFromDrop(e.Data, out string imgPath))
+            {
+                _ = TranslateImageFileAsync(imgPath);
+                return;
+            }
             if (e.Data.GetData(DataFormats.FileDrop) is string[] paths && paths.Length > 0)
             {
                 AddFilesToShelf(paths, sourceDeviceName: null);

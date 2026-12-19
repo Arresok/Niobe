@@ -60,6 +60,14 @@ namespace Niobe.Services
         public string NotificationCustomSoundPath { get; set; } = "";
         public bool SuppressIslandNotifsInFullscreen { get; set; } = true;
 
+        // Universal Music Auto-Pause (SMTC + WASAPI)
+        public bool EnableMusicAutoPause { get; set; } = false;
+        public int MusicAutoPauseVideoCooldownMs { get; set; } = 1000;
+        public int MusicAutoPauseSilenceCooldownMs { get; set; } = 2500;
+
+        // Optional Personal Actions & 2FA Tab
+        public bool ShowActionsTab { get; set; } = true;
+
         // Main Footer Clock
         public bool ShowMainClock { get; set; } = true;
         public bool MainClock24Hour { get; set; } = true;

@@ -298,7 +298,14 @@ namespace Niobe
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, _activeTabIndex == 4);
             if (TabWeatherBtn != null) HighlightTabButton(TabWeatherBtn, _activeTabIndex == 5);
             if (TabToolsBtn != null) HighlightTabButton(TabToolsBtn, _activeTabIndex == 6);
+            if (TabActionsBtn != null)
+            {
+                TabActionsBtn.Visibility = _settings.ShowActionsTab ? Visibility.Visible : Visibility.Collapsed;
+                HighlightTabButton(TabActionsBtn, _activeTabIndex == 7);
+            }
+            if (!_settings.ShowActionsTab && _activeTabIndex == 7) SwitchTab(0);
             RefreshToolsTabTheme();
+            RenderActionsTabUI();
             ConfigureWeatherRefreshTimer();
             if (_lastWeatherSnapshot != null && WeatherTabView != null)
             {
@@ -678,6 +685,10 @@ namespace Niobe
                         "Быстрые действия", "Плитки скриншотов, записи экрана, QR и распознавания текста",
                         _settings.ShowQuickTiles,
                         val => { _settings.ShowQuickTiles = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Вкладка «Мои действия»", "2FA-коды (Google Auth) и настраиваемые быстрые кнопки",
+                        _settings.ShowActionsTab,
+                        val => { _settings.ShowActionsTab = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЧАСЫ НА ГЛАВНОЙ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(

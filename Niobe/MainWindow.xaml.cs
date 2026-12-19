@@ -310,6 +310,8 @@ namespace Niobe
             InitializeLiveActivities();
             InitializeWeather();
             InitializeToolsTab();
+            InitializeActionsTab();
+            InitializeMusicAutoPause();
             Deactivated += (s, e) => { if (_activeTabIndex == 6) System.Windows.Input.Keyboard.ClearFocus(); };
             _ = RunStartupUpdateCheckAsync();
 
@@ -493,7 +495,9 @@ namespace Niobe
         private bool HasFloatingDialogOpen()
         {
             return (_settingsWindow != null && _settingsWindow.IsVisible) ||
-                   (_bugReportWindow != null && _bugReportWindow.IsVisible);
+                   (_bugReportWindow != null && _bugReportWindow.IsVisible) ||
+                   (_totpAddWindow != null && _totpAddWindow.IsVisible) ||
+                   (_quickActionEditorWindow != null && _quickActionEditorWindow.IsVisible);
         }
 
         public void EnsureTopmost()
@@ -732,6 +736,8 @@ namespace Niobe
             _screenRecorder.Dispose();
             _audioService.Dispose();
             _mediaService.Dispose();
+            DisposeActionsTab();
+            DisposeMusicAutoPause();
             _clipboardService.Dispose();
             DisposeLiveActivities();
             _directSyncClient.Dispose();

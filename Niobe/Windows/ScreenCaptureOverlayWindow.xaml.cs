@@ -81,6 +81,7 @@ namespace Niobe.Windows
         private DateTime _lastInnerClickUtc = DateTime.MinValue;
         private bool _selectionVisualDirty = false;
         private bool _renderHookAttached = false;
+        private bool _isCommitted = false;
         private int _lastBadgeW = -1;
         private int _lastBadgeH = -1;
 
@@ -737,6 +738,8 @@ namespace Niobe.Windows
 
         private void FinalizeSelectionAfterDrag(Point? releasePoint = null)
         {
+            if (_isCommitted || _dragMode == DragMode.None) return;
+
             DetachRenderHook();
             _selectionVisualDirty = false;
 
@@ -799,20 +802,21 @@ namespace Niobe.Windows
 
         private void Overlay_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            if (_dragMode == DragMode.None) return;
+            if (_isCommitted || _dragMode == DragMode.None) return;
 
             Point releasePos = e.GetPosition(SelectionUiCanvas);
-            if (Mouse.Captured == this)
-                Mouse.Capture(null);
-
             if (_dragMode == DragMode.Drawing)
             {
                 FinalizeSelectionAfterDrag(releasePos);
+                if (Mouse.Captured == this)
+                    Mouse.Capture(null);
                 e.Handled = true;
                 return;
             }
 
             FinalizeSelectionAfterDrag(releasePos);
+            if (Mouse.Captured == this)
+                Mouse.Capture(null);
         }
 
         private void Overlay_LostMouseCapture(object sender, MouseEventArgs e)
@@ -1196,11 +1200,15 @@ namespace Niobe.Windows
 
         private void CommitResult(CaptureOverlayAction action)
         {
+            if (_isCommitted) return;
+
             if (!_hasSelection || _selectionRect.Width < 4 || _selectionRect.Height < 4)
             {
                 CancelAndClose();
                 return;
             }
+
+            _isCommitted = true;
 
             try
             {
@@ -1261,6 +1269,8 @@ namespace Niobe.Windows
 
         private void CancelAndClose()
         {
+            if (_isCommitted) return;
+            _isCommitted = true;
             Result = new CaptureOverlayResult { Action = CaptureOverlayAction.Cancelled };
             Hide();
             try { Close(); } catch { }

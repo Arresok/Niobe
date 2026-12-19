@@ -22,3 +22,11 @@ Niobe.SyncServer/data/
 *.tmp
 Thumbs.db
 .DS_Store
+
+# Local secrets & user vaults
+.env
+.env.*
+*.keystore
+*.jks
+totp_vault.dat
+quick_actions.json
