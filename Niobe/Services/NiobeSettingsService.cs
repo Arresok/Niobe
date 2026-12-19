@@ -160,6 +160,17 @@ namespace Niobe.Services
         bool IsLiquidGlass,
         string DisplayName);
 
+    public sealed class NiobeConfigBundle
+    {
+        public string Format { get; set; } = "NiobeConfig";
+        public int SchemaVersion { get; set; } = 1;
+        public string AppVersion { get; set; } = "";
+        public DateTime ExportedAtUtc { get; set; } = DateTime.UtcNow;
+        public bool SanitizedForSharing { get; set; }
+        public NiobeSettings Settings { get; set; } = new();
+        public List<QuickActionItem>? QuickActions { get; set; }
+    }
+
     public sealed class NiobeSettingsService
     {
         private const string StartupRegPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -260,6 +271,189 @@ namespace Niobe.Services
             Current = ClampSettings(new NiobeSettings());
             ApplyStartupRegistry(false);
             Save();
+        }
+
+        public (bool Success, string Message) ExportConfigToFile(
+            string filePath,
+            bool sanitizeForSharing,
+            IReadOnlyList<QuickActionItem>? quickActions = null)
+        {
+            try
+            {
+                string raw = JsonSerializer.Serialize(Current);
+                var cloned = JsonSerializer.Deserialize<NiobeSettings>(raw) ?? new NiobeSettings();
+                List<QuickActionItem>? exportedActions = null;
+
+                if (quickActions != null && quickActions.Count > 0)
+                {
+                    string actionsRaw = JsonSerializer.Serialize(quickActions);
+                    exportedActions = JsonSerializer.Deserialize<List<QuickActionItem>>(actionsRaw);
+                }
+
+                if (sanitizeForSharing)
+                {
+                    cloned.SyncEnabled = false;
+                    cloned.SyncDeviceId = "";
+                    cloned.SyncDeviceName = "";
+                    cloned.SyncServerUrl = "";
+                    cloned.SyncLocalServerUrl = "";
+                    cloned.SyncSecret = "";
+                    cloned.SyncDownloadsFolder = "";
+                    cloned.IphoneAncsEnabled = false;
+                    cloned.IphoneAncsDeviceId = "";
+                    cloned.HappExePath = "";
+                    cloned.HappSubscriptionUrl = "";
+                    cloned.HappServers = new();
+                    cloned.ScreenshotsFolder = "";
+                    cloned.RecordingsFolder = "";
+                    cloned.RecordMicDeviceId = "";
+                    cloned.NotificationCustomSoundPath = "";
+                    cloned.TimerCustomSoundPath = "";
+                    cloned.WeatherCityName = "";
+                    cloned.WeatherLatitude = 0.0;
+                    cloned.WeatherLongitude = 0.0;
+                    cloned.WeatherAutoLocation = true;
+                    cloned.LaunchAtStartup = false;
+
+                    if (exportedActions != null)
+                    {
+                        exportedActions = exportedActions
+                            .Where(a => a.Kind is QuickActionKind.DisplayResolution or QuickActionKind.OpenUrl or QuickActionKind.CopySnippet)
+                            .Select(a =>
+                            {
+                                if (a.Kind == QuickActionKind.DisplayResolution)
+                                    a.MonitorDeviceName = "";
+                                return a;
+                            })
+                            .ToList();
+                    }
+                }
+
+                var bundle = new NiobeConfigBundle
+                {
+                    Format = "NiobeConfig",
+                    SchemaVersion = 1,
+                    AppVersion = UpdateService.GetCurrentVersionString(),
+                    ExportedAtUtc = DateTime.UtcNow,
+                    SanitizedForSharing = sanitizeForSharing,
+                    Settings = ClampSettings(cloned),
+                    QuickActions = exportedActions
+                };
+
+                string json = JsonSerializer.Serialize(bundle, new JsonSerializerOptions { WriteIndented = true });
+                string tempPath = filePath + ".tmp";
+                File.WriteAllText(tempPath, json, System.Text.Encoding.UTF8);
+                File.Move(tempPath, filePath, overwrite: true);
+
+                return (true, sanitizeForSharing
+                    ? $"Пресет сохранён (без личных ключей и путей): {Path.GetFileName(filePath)}"
+                    : $"Полный бэкап сохранён: {Path.GetFileName(filePath)}");
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Ошибка экспорта: {ex.Message}");
+            }
+        }
+
+        public (bool Success, string Message, List<QuickActionItem>? ImportedQuickActions) ImportConfigFromFile(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath))
+                    return (false, "Файл конфигурации не найден", null);
+
+                string json = File.ReadAllText(filePath, System.Text.Encoding.UTF8);
+                if (string.IsNullOrWhiteSpace(json))
+                    return (false, "Файл конфигурации пуст", null);
+
+                NiobeSettings? importedSettings = null;
+                List<QuickActionItem>? importedActions = null;
+                bool isSanitized = false;
+
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    var root = doc.RootElement;
+                    if (root.ValueKind != JsonValueKind.Object)
+                        return (false, "Неверный формат JSON", null);
+
+                    if (root.TryGetProperty("Settings", out _))
+                    {
+                        var bundle = JsonSerializer.Deserialize<NiobeConfigBundle>(json, new JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        });
+                        if (bundle?.Settings == null)
+                            return (false, "Повреждённый файл NiobeConfig", null);
+                        importedSettings = bundle.Settings;
+                        importedActions = bundle.QuickActions;
+                        isSanitized = bundle.SanitizedForSharing;
+                    }
+                    else
+                    {
+                        importedSettings = JsonSerializer.Deserialize<NiobeSettings>(json, new JsonSerializerOptions
+                        {
+                            PropertyNameCaseInsensitive = true
+                        });
+                    }
+                }
+
+                if (importedSettings == null)
+                    return (false, "Не удалось прочитать настройки из файла", null);
+
+                // Preserve existing local credentials & hardware paths when importing a sanitized preset or empty fields
+                var prev = Current;
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.SyncSecret))
+                {
+                    importedSettings.SyncEnabled = prev.SyncEnabled;
+                    importedSettings.SyncMode = prev.SyncMode;
+                    importedSettings.SyncDeviceId = prev.SyncDeviceId;
+                    importedSettings.SyncDeviceName = prev.SyncDeviceName;
+                    importedSettings.SyncServerUrl = prev.SyncServerUrl;
+                    importedSettings.SyncLocalServerUrl = prev.SyncLocalServerUrl;
+                    importedSettings.SyncSecret = prev.SyncSecret;
+                    importedSettings.SyncDownloadsFolder = prev.SyncDownloadsFolder;
+                }
+                if (isSanitized || (string.IsNullOrWhiteSpace(importedSettings.HappExePath) && string.IsNullOrWhiteSpace(importedSettings.HappSubscriptionUrl) && (importedSettings.HappServers == null || importedSettings.HappServers.Count == 0)))
+                {
+                    importedSettings.HappExePath = prev.HappExePath;
+                    importedSettings.HappSubscriptionUrl = prev.HappSubscriptionUrl;
+                    importedSettings.HappServers = prev.HappServers ?? new();
+                }
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.IphoneAncsDeviceId))
+                {
+                    importedSettings.IphoneAncsEnabled = prev.IphoneAncsEnabled;
+                    importedSettings.IphoneAncsDeviceId = prev.IphoneAncsDeviceId;
+                }
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.ScreenshotsFolder))
+                    importedSettings.ScreenshotsFolder = prev.ScreenshotsFolder;
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.RecordingsFolder))
+                    importedSettings.RecordingsFolder = prev.RecordingsFolder;
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.RecordMicDeviceId))
+                    importedSettings.RecordMicDeviceId = prev.RecordMicDeviceId;
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.NotificationCustomSoundPath))
+                    importedSettings.NotificationCustomSoundPath = prev.NotificationCustomSoundPath;
+                if (isSanitized || string.IsNullOrWhiteSpace(importedSettings.TimerCustomSoundPath))
+                    importedSettings.TimerCustomSoundPath = prev.TimerCustomSoundPath;
+                if (isSanitized)
+                {
+                    importedSettings.WeatherAutoLocation = prev.WeatherAutoLocation;
+                    importedSettings.WeatherCityName = prev.WeatherCityName;
+                    importedSettings.WeatherLatitude = prev.WeatherLatitude;
+                    importedSettings.WeatherLongitude = prev.WeatherLongitude;
+                    importedSettings.LaunchAtStartup = prev.LaunchAtStartup;
+                }
+
+                Current = ClampSettings(importedSettings);
+                Save();
+
+                return (true, isSanitized
+                    ? "Пресет импортирован ✓ (твои Sync/VPN/пути сохранены)"
+                    : "Конфиг импортирован ✓", importedActions);
+            }
+            catch (Exception ex)
+            {
+                return (false, $"Ошибка импорта: {ex.Message}", null);
+            }
         }
 
         public bool IsStartupEnabledInRegistry()

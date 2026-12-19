@@ -1220,10 +1220,160 @@ namespace Niobe
                         _settings.MonitorIndex,
                         val => { _settings.MonitorIndex = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("КОНФИГУРАЦИЯ (ЭКСПОРТ / ИМПОРТ)"));
+                    SettingsContentContainer.Children.Add(CreateConfigExportImportCard());
+
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОБНОВЛЕНИЯ NIOBE"));
                     SettingsContentContainer.Children.Add(CreateUpdateSettingsCard());
                     break;
             }
+        }
+
+        private UIElement CreateConfigExportImportCard()
+        {
+            var card = CreateSettingsCardContainer();
+            card.Padding = new Thickness(12, 10, 12, 10);
+            card.Margin = new Thickness(0, 0, 0, 8);
+
+            var root = new StackPanel();
+            root.Children.Add(new TextBlock
+            {
+                Text = "Перенесите оформление, вкладки, настройки и быстрые кнопки в один JSON-файл. При «Экспорте (поделиться)» ключи Sync, подписка VPN, локальные пути и город автоматически очищаются. 2FA-коды никогда не экспортируются.",
+                FontSize = 11,
+                Foreground = UiBrushes.Get(Color.FromRgb(160, 160, 174)),
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 16,
+                Margin = new Thickness(0, 0, 0, 10)
+            });
+
+            var statusText = new TextBlock
+            {
+                Text = "",
+                FontSize = 10.5,
+                Foreground = UiBrushes.Get(Color.FromRgb(48, 209, 88)),
+                TextWrapping = TextWrapping.Wrap,
+                Visibility = Visibility.Collapsed,
+                Margin = new Thickness(0, 8, 0, 0)
+            };
+
+            void ShowStatus(string msg, bool isError = false)
+            {
+                statusText.Text = msg;
+                statusText.Foreground = UiBrushes.Get(isError ? Color.FromRgb(255, 105, 97) : Color.FromRgb(48, 209, 88));
+                statusText.Visibility = Visibility.Visible;
+            }
+
+            var btnRow = new WrapPanel { Orientation = Orientation.Horizontal };
+
+            Border MakeBtn(string label, bool primary, Action onClick)
+            {
+                var btn = new Border
+                {
+                    Height = 30,
+                    Padding = new Thickness(12, 0, 12, 0),
+                    CornerRadius = new CornerRadius(8),
+                    Margin = new Thickness(0, 0, 8, 4),
+                    Background = primary ? UiBrushes.Get(Color.FromRgb(142, 162, 255)) : UiBrushes.Get(Color.FromRgb(24, 24, 30)),
+                    BorderBrush = primary ? UiBrushes.Get(Color.FromRgb(142, 162, 255)) : UiBrushes.Get(Color.FromRgb(44, 44, 54)),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Child = new TextBlock
+                    {
+                        Text = label,
+                        FontSize = 11,
+                        FontWeight = primary ? FontWeights.Bold : FontWeights.SemiBold,
+                        Foreground = primary ? UiBrushes.Get(Color.FromRgb(10, 10, 13)) : UiBrushes.Get(Color.FromRgb(244, 244, 247)),
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                };
+                btn.MouseLeftButtonDown += (s, e) => { e.Handled = true; onClick(); };
+                return btn;
+            }
+
+            btnRow.Children.Add(MakeBtn("Экспорт (поделиться)", false, () =>
+            {
+                _isFolderDialogOpen = true;
+                try
+                {
+                    var dlg = new SaveFileDialog
+                    {
+                        Title = "Экспорт пресета Niobe (без личных данных)",
+                        Filter = "Конфиг Niobe (*.json)|*.json",
+                        FileName = $"niobe-preset-{DateTime.Now:yyyy-MM-dd}.json",
+                        DefaultExt = ".json"
+                    };
+                    bool? res = _settingsWindow != null ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog();
+                    if (res != true) return;
+                    var (ok, msg) = _settingsService.ExportConfigToFile(dlg.FileName, sanitizeForSharing: true, _quickActionsService.Items);
+                    ShowStatus(msg, !ok);
+                }
+                finally { _isFolderDialogOpen = false; }
+            }));
+
+            btnRow.Children.Add(MakeBtn("Полный бэкап", false, () =>
+            {
+                _isFolderDialogOpen = true;
+                try
+                {
+                    var dlg = new SaveFileDialog
+                    {
+                        Title = "Сохранить полный бэкап Niobe",
+                        Filter = "Конфиг Niobe (*.json)|*.json",
+                        FileName = $"niobe-backup-{DateTime.Now:yyyy-MM-dd}.json",
+                        DefaultExt = ".json"
+                    };
+                    bool? res = _settingsWindow != null ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog();
+                    if (res != true) return;
+                    var (ok, msg) = _settingsService.ExportConfigToFile(dlg.FileName, sanitizeForSharing: false, _quickActionsService.Items);
+                    ShowStatus(msg, !ok);
+                }
+                finally { _isFolderDialogOpen = false; }
+            }));
+
+            btnRow.Children.Add(MakeBtn("Импорт конфига", true, () =>
+            {
+                _isFolderDialogOpen = true;
+                try
+                {
+                    var dlg = new OpenFileDialog
+                    {
+                        Title = "Импорт конфигурации Niobe",
+                        Filter = "Конфиг Niobe (*.json)|*.json|Все файлы (*.*)|*.*"
+                    };
+                    bool? res = _settingsWindow != null ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog();
+                    if (res != true) return;
+
+                    var (ok, msg, importedActions) = _settingsService.ImportConfigFromFile(dlg.FileName);
+                    if (!ok)
+                    {
+                        ShowStatus(msg, true);
+                        return;
+                    }
+
+                    int addedActions = 0;
+                    if (importedActions != null && importedActions.Count > 0)
+                    {
+                        addedActions = _quickActionsService.ImportItems(importedActions);
+                    }
+
+                    _clipboardService.SetMaxEntries(_settings.ClipboardHistoryLimit);
+                    HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
+                    _musicAutoPauseService.Configure(_settings.EnableMusicAutoPause, _settings.MusicAutoPauseVideoCooldownMs, _settings.MusicAutoPauseSilenceCooldownMs);
+                    ApplySyncSettingsAndReconnect();
+                    ApplySettingsToUI();
+                    RenderActionsTabUI();
+
+                    string finalMsg = addedActions > 0 ? $"{msg} · кнопок: +{addedActions}" : msg;
+                    RenderSettingsCategory(_activeSettingsCategory);
+                    ShowTemporaryStatus(finalMsg);
+                }
+                finally { _isFolderDialogOpen = false; }
+            }));
+
+            root.Children.Add(btnRow);
+            root.Children.Add(statusText);
+            card.Child = root;
+            return card;
         }
 
         private UIElement CreateWeatherCitySearchCard()

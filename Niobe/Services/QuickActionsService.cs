@@ -148,6 +148,38 @@ namespace Niobe.Services
             if (removed) Save();
         }
 
+        public int ImportItems(IEnumerable<QuickActionItem> imported)
+        {
+            int count = 0;
+            lock (_lock)
+            {
+                foreach (var item in imported)
+                {
+                    if (item == null || string.IsNullOrWhiteSpace(item.Name)) continue;
+
+                    int byId = _items.FindIndex(x => string.Equals(x.Id, item.Id, StringComparison.Ordinal));
+                    if (byId >= 0)
+                    {
+                        _items[byId] = item;
+                        count++;
+                        continue;
+                    }
+
+                    bool dup = _items.Any(x =>
+                        x.Kind == item.Kind &&
+                        string.Equals(x.Name, item.Name, StringComparison.OrdinalIgnoreCase));
+                    if (dup) continue;
+
+                    if (string.IsNullOrWhiteSpace(item.Id))
+                        item.Id = Guid.NewGuid().ToString("N");
+                    _items.Add(item);
+                    count++;
+                }
+            }
+            if (count > 0) Save();
+            return count;
+        }
+
         public static string GetDefaultGlyph(QuickActionKind kind) => kind switch
         {
             QuickActionKind.DisplayResolution => "\uE7F4",
