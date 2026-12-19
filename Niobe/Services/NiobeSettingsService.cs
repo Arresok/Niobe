@@ -52,11 +52,38 @@ namespace Niobe.Services
         public bool ShowTrackToasts { get; set; } = true;
         public bool ShowDiscordCallIsland { get; set; } = true;
         public bool ShowWindowsNotificationsInIsland { get; set; } = true;
+        public string NotificationDisplayMode { get; set; } = "Toast"; // "Toast" | "Island"
+        public bool SuppressDefaultWindowsToasts { get; set; } = true;
+        public bool NotificationSoundEnabled { get; set; } = true;
+        public string NotificationSoundPreset { get; set; } = "System"; // "System" | "Glass" | "Soft" | "Minimal" | "Studio" | "Dreamy" | "Organic" | "Custom"
+        public double NotificationSoundVolume { get; set; } = 0.75;
+        public string NotificationCustomSoundPath { get; set; } = "";
         public bool SuppressIslandNotifsInFullscreen { get; set; } = true;
+
+        // Main Footer Clock
+        public bool ShowMainClock { get; set; } = true;
+        public bool MainClock24Hour { get; set; } = true;
+        public bool MainClockShowSeconds { get; set; } = false;
+        public bool MainClockShowDate { get; set; } = true;
+        public string MainClockStyle { get; set; } = "Pill"; // "Pill" | "Plain" | "Accent"
+        public double MainClockFontSize { get; set; } = 11.5;
         public int TimerDefaultMinutes { get; set; } = 5;
         public int PomodoroFocusMinutes { get; set; } = 25;
         public int PomodoroBreakMinutes { get; set; } = 5;
         public bool TimerSoundEnabled { get; set; } = true;
+        public string TimerSoundPreset { get; set; } = "Crystal"; // "Crystal" | "Chime" | "Pulse" | "Zen" | "Custom"
+        public double TimerSoundVolume { get; set; } = 0.85;
+        public int TimerSoundRepeat { get; set; } = 2;
+        public string TimerCustomSoundPath { get; set; } = "";
+
+        // Weather (Open-Meteo)
+        public bool WeatherAutoLocation { get; set; } = true;
+        public string WeatherCityName { get; set; } = "";
+        public double WeatherLatitude { get; set; } = 0.0;
+        public double WeatherLongitude { get; set; } = 0.0;
+        public string WeatherTempUnit { get; set; } = "C"; // "C" | "F"
+        public string WeatherWindUnit { get; set; } = "ms"; // "ms" | "kmh"
+        public int WeatherRefreshMinutes { get; set; } = 30;
         public string CaptureProvider { get; set; } = "Niobe";
         public string ScreenshotsFolder { get; set; } = "";
         public string RecordingsFolder { get; set; } = "";

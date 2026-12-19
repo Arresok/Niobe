@@ -662,6 +662,10 @@ namespace Niobe
             {
                 RenderClipboardHistory();
             }
+            if (_activeTabIndex == 6 && _hWnd != IntPtr.Zero)
+            {
+                Win32.SetActivatable(_hWnd, true);
+            }
             UpdatePlaybackTimelineTimerState();
             UpdateRenderLoopState();
 
@@ -716,6 +720,10 @@ namespace Niobe
         {
             if (!_isExpanded) return;
             CloseImagePreview();
+            CloseWifiPasswordInput();
+            StopBluetoothNearbyScan();
+            if (_activeTabIndex == 6) Keyboard.ClearFocus();
+            if (_hWnd != IntPtr.Zero) Win32.SetActivatable(_hWnd, false);
             _isExpanded = false;
             _lastCollapsedUtc = DateTime.UtcNow;
             _trackToastTimer.Stop();
@@ -736,13 +744,6 @@ namespace Niobe
                 SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
                 SourcesMixerOverlay.Visibility = Visibility.Collapsed;
                 SourcesMixerOverlay.Opacity = 0.0;
-            }
-            if (SettingsOverlay != null && SettingsOverlay.Visibility == Visibility.Visible)
-            {
-                SettingsOverlay.BeginAnimation(OpacityProperty, null);
-                SettingsOverlay.Visibility = Visibility.Collapsed;
-                SettingsOverlay.Opacity = 0.0;
-                Win32.SetActivatable(_hWnd, false);
             }
 
             _isFullscreenMode = CheckIsForegroundFullscreen();
@@ -1178,6 +1179,12 @@ namespace Niobe
                     return _isFullscreenMode;
                 }
 
+                Win32.GetWindowThreadProcessId(fg, out uint fgPid);
+                if (fgPid == (uint)Environment.ProcessId)
+                {
+                    return _isFullscreenMode;
+                }
+
                 if (!Win32.IsWindowVisible(fg) || Win32.IsIconic(fg))
                 {
                     return false;
@@ -1187,7 +1194,20 @@ namespace Niobe
                 Win32.GetClassName(fg, sb, 256);
                 string cls = sb.ToString();
 
-                if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd" || cls == "Shell_SecondaryTrayWnd")
+                if (cls == "Progman" ||
+                    cls == "WorkerW" ||
+                    cls == "Shell_TrayWnd" ||
+                    cls == "Shell_SecondaryTrayWnd" ||
+                    cls == "Windows.UI.Core.CoreWindow" ||
+                    cls == "ForegroundStaging" ||
+                    cls == "XamlExplorerHostIslandWindow" ||
+                    cls == "MultitaskingViewFrame" ||
+                    cls == "ApplicationManager_DesktopShellWindow" ||
+                    cls == "NotifyIconOverflowWindow" ||
+                    cls == "TaskListThumbnailWnd" ||
+                    cls == "Shell_InputSwitchTopLevelWindow" ||
+                    cls == "TopLevelWindowForOverflowXamlIsland" ||
+                    cls == "EdgeUiInputTopWndClass")
                 {
                     return false;
                 }
@@ -1216,7 +1236,7 @@ namespace Niobe
                 {
                     return covers;
                 }
-                return covers || _isFullscreenMode;
+                return false;
             }
             catch
             {
@@ -1317,13 +1337,6 @@ namespace Niobe
                     SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
                     SourcesMixerOverlay.Visibility = Visibility.Collapsed;
                     SourcesMixerOverlay.Opacity = 0.0;
-                }
-                if (SettingsOverlay != null && SettingsOverlay.Visibility == Visibility.Visible)
-                {
-                    SettingsOverlay.BeginAnimation(OpacityProperty, null);
-                    SettingsOverlay.Visibility = Visibility.Collapsed;
-                    SettingsOverlay.Opacity = 0.0;
-                    Win32.SetActivatable(_hWnd, false);
                 }
                 if (ExpandedView != null)
                 {

@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Threading;
 using System.Xml.Linq;
+using Microsoft.Win32;
 using Niobe.Native;
 using Niobe.Sync.Protocol;
 
@@ -56,6 +58,22 @@ namespace Niobe.Services
         [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
         private static extern int sqlite3_column_bytes(IntPtr stmt, int iCol);
 
+        [ComImport, Guid("F53321FA-34F8-4B7F-B9A3-361877CB94CF")]
+        private class QuietHoursSettingsCoClass { }
+
+        [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("6BFF4732-81EC-4FFB-AE67-B6C1BC29631F")]
+        private interface IQuietHoursSettings
+        {
+            string UserSelectedProfile
+            {
+                [return: MarshalAs(UnmanagedType.LPWStr)] get;
+                [param: MarshalAs(UnmanagedType.LPWStr)] set;
+            }
+        }
+
+        private const string ProfileUnrestricted = "Microsoft.QuietHoursProfile.Unrestricted";
+        private const string ProfilePriorityOnly = "Microsoft.QuietHoursProfile.PriorityOnly";
+
         private readonly string _wpnDir;
         private readonly string _wpnDbPath;
         private readonly string _wpnWalPath;
@@ -69,6 +87,9 @@ namespace Niobe.Services
         private long _lastWalLength = -1;
         private int _scanInFlight;
         private bool _enabled = true;
+        private bool _suppressDefaultWindowsToasts = true;
+        private bool _weEnabledQuietHours;
+        private string _previousQuietHoursProfileName = ProfileUnrestricted;
         private bool _disposed;
 
         public event Action<LocalWindowsNotification>? NotificationReceived;
@@ -103,11 +124,83 @@ namespace Niobe.Services
                     await CheckForNewNotificationsAsync(baselineOnly: false);
                 }
             };
+
+            AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        }
+
+        private void OnProcessExit(object? sender, EventArgs e)
+        {
+            RestoreQuietHoursIfNeeded();
+        }
+
+        public void SetSuppressDefaultWindowsToasts(bool suppress)
+        {
+            _suppressDefaultWindowsToasts = suppress;
+            SyncWindowsQuietHoursState();
+        }
+
+        private void SyncWindowsQuietHoursState()
+        {
+            object? comObj = null;
+            try
+            {
+                if (_enabled && _suppressDefaultWindowsToasts && !_disposed)
+                {
+                    if (!_weEnabledQuietHours)
+                    {
+                        comObj = new QuietHoursSettingsCoClass();
+                        var qhs = (IQuietHoursSettings)comObj;
+                        string current = qhs.UserSelectedProfile ?? ProfileUnrestricted;
+                        if (string.Equals(current, ProfileUnrestricted, StringComparison.OrdinalIgnoreCase))
+                        {
+                            _previousQuietHoursProfileName = current;
+                            qhs.UserSelectedProfile = ProfilePriorityOnly;
+                            _weEnabledQuietHours = true;
+                        }
+                    }
+                }
+                else
+                {
+                    RestoreQuietHoursIfNeeded();
+                }
+            }
+            catch { }
+            finally
+            {
+                if (comObj != null)
+                {
+                    try { Marshal.ReleaseComObject(comObj); } catch { }
+                }
+            }
+        }
+
+        private void RestoreQuietHoursIfNeeded()
+        {
+            if (!_weEnabledQuietHours) return;
+            object? comObj = null;
+            try
+            {
+                comObj = new QuietHoursSettingsCoClass();
+                var qhs = (IQuietHoursSettings)comObj;
+                qhs.UserSelectedProfile = string.IsNullOrWhiteSpace(_previousQuietHoursProfileName)
+                    ? ProfileUnrestricted
+                    : _previousQuietHoursProfileName;
+                _weEnabledQuietHours = false;
+            }
+            catch { }
+            finally
+            {
+                if (comObj != null)
+                {
+                    try { Marshal.ReleaseComObject(comObj); } catch { }
+                }
+            }
         }
 
         public void SetEnabled(bool enabled)
         {
             _enabled = enabled;
+            SyncWindowsQuietHoursState();
             if (!enabled)
             {
                 StopWatching();
@@ -432,55 +525,181 @@ namespace Niobe.Services
             }
         }
 
-        private static (string appName, string accentHex) MapAppMetadata(string appId)
+        public static (string DisplayName, string AccentHex, string AppKey) NormalizeAppInfo(string? appIdOrPackage, string? rawAppName = null)
         {
-            if (string.IsNullOrWhiteSpace(appId)) return ("Windows", "#5AC8FA");
+            string id = (appIdOrPackage ?? string.Empty).Trim();
+            string raw = (rawAppName ?? string.Empty).Trim();
+            string combined = $"{id} {raw}".ToLowerInvariant();
 
-            if (appId.Contains("Telegram", StringComparison.OrdinalIgnoreCase)) return ("Telegram", "#2AABEE");
-            if (appId.Contains("Discord", StringComparison.OrdinalIgnoreCase) || appId.Contains("Vesktop", StringComparison.OrdinalIgnoreCase))
-                return ("Discord", "#5865F2");
-            if (appId.Contains("WhatsApp", StringComparison.OrdinalIgnoreCase)) return ("WhatsApp", "#25D366");
-            if (appId.Contains("Steam", StringComparison.OrdinalIgnoreCase)) return ("Steam", "#66C0F4");
-            if (appId.Contains("Opera", StringComparison.OrdinalIgnoreCase)) return ("Opera", "#FA1E4E");
-            if (appId.Contains("Chrome", StringComparison.OrdinalIgnoreCase)) return ("Chrome", "#4285F4");
-            if (appId.Contains("MSEdge", StringComparison.OrdinalIgnoreCase) || appId.Contains("Edge", StringComparison.OrdinalIgnoreCase))
-                return ("Edge", "#0078D7");
-            if (appId.Contains("Firefox", StringComparison.OrdinalIgnoreCase)) return ("Firefox", "#FF7139");
-            if (appId.Contains("Spotify", StringComparison.OrdinalIgnoreCase)) return ("Spotify", "#1DB954");
-            if (appId.Contains("Outlook", StringComparison.OrdinalIgnoreCase) || appId.Contains("Mail", StringComparison.OrdinalIgnoreCase))
-                return ("Почта", "#0078D4");
-            if (appId.Contains("SystemToast", StringComparison.OrdinalIgnoreCase) || appId.Contains("Security", StringComparison.OrdinalIgnoreCase))
-                return ("Windows", "#5AC8FA");
+            if (!string.IsNullOrWhiteSpace(combined))
+            {
+                if (combined.Contains("telegram") || combined.Contains("ayugram") || combined.Contains("kotatogram") ||
+                    combined.Contains("unigram") || combined.Contains("thunderdog") || combined.Contains("telegra"))
+                    return ("Telegram", "#2AABEE", "telegram");
+                if (combined.Contains("discord") || combined.Contains("vesktop") || combined.Contains("equibop") ||
+                    combined.Contains("armcord") || combined.Contains("vencord"))
+                    return ("Discord", "#5865F2", "discord");
+                if (combined.Contains("whatsapp"))
+                    return ("WhatsApp", "#25D366", "whatsapp");
+                if (combined.Contains("vkontakte") || combined.Contains("com.vk.") || combined.Contains("vkmessenger") || combined.Contains("vk.com"))
+                    return ("ВКонтакте", "#0077FF", "vk");
+                if (combined.Contains("steam") || combined.Contains("valvesoftware"))
+                    return ("Steam", "#66C0F4", "steam");
+                if (combined.Contains("operagx"))
+                    return ("Opera GX", "#FA1E4E", "opera");
+                if (combined.Contains("opera"))
+                    return ("Opera", "#FA1E4E", "opera");
+                if (combined.Contains("yandex.browser") || combined.Contains("yandexbrowser") || combined.Contains("yandex"))
+                    return ("Яндекс Браузер", "#FFCC00", "yandex");
+                if (combined.Contains("chrome"))
+                    return ("Chrome", "#4285F4", "chrome");
+                if (combined.Contains("msedge") || combined.Contains("microsoftedge") || combined.Contains("edge"))
+                    return ("Edge", "#0078D7", "edge");
+                if (combined.Contains("firefox") || combined.Contains("mozilla"))
+                    return ("Firefox", "#FF7139", "firefox");
+                if (combined.Contains("spotify"))
+                    return ("Spotify", "#1DB954", "spotify");
+                if (combined.Contains("youtube"))
+                    return ("YouTube", "#FF0000", "youtube");
+                if (combined.Contains("twitch"))
+                    return ("Twitch", "#9146FF", "twitch");
+                if (combined.Contains("instagram"))
+                    return ("Instagram", "#E1306C", "instagram");
+                if (combined.Contains("tiktok") || combined.Contains("musically") || combined.Contains("ugc.trill"))
+                    return ("TikTok", "#FE2C55", "tiktok");
+                if (combined.Contains("outlook") || combined.Contains("windowscommunicationsapps") ||
+                    combined.Contains("android.gm") || combined.Contains("gmail") || combined.Contains("thunderbird") || combined.Contains("mail"))
+                    return ("Почта", "#0078D4", "mail");
+                if (combined.Contains("viber"))
+                    return ("Viber", "#7360F2", "viber");
+                if (combined.Contains("skype"))
+                    return ("Skype", "#00AFF0", "skype");
+                if (combined.Contains("teams"))
+                    return ("Teams", "#6264A7", "teams");
+                if (combined.Contains("slack"))
+                    return ("Slack", "#4A154B", "slack");
+                if (combined.Contains("vscode") || combined.Contains("visual studio code"))
+                    return ("VS Code", "#007ACC", "vscode");
+                if (combined.Contains("defender") || combined.Contains("sechealth") || combined.Contains("security"))
+                    return ("Безопасность Windows", "#5AC8FA", "windows");
+                if (combined.Contains("windowsupdate"))
+                    return ("Обновление Windows", "#5AC8FA", "windows");
+                if (combined.Contains("explorer") || combined.Contains("autoplay") || combined.Contains("device"))
+                    return ("Проводник", "#5AC8FA", "explorer");
+                if (combined.Contains("bluetooth") || combined.Contains("bth"))
+                    return ("Bluetooth", "#0A84FF", "bluetooth");
+                if (combined.Contains("screensketch") || combined.Contains("snipping"))
+                    return ("Ножницы", "#5AC8FA", "windows");
+                if (combined.Contains("systemtoast") || combined.Contains("shellexperiencehost"))
+                    return ("Windows", "#5AC8FA", "windows");
+            }
 
-            string clean = appId;
+            if (!string.IsNullOrWhiteSpace(raw))
+            {
+                string stripped = raw;
+                if (stripped.StartsWith("Android · ", StringComparison.OrdinalIgnoreCase))
+                    stripped = stripped.Substring("Android · ".Length).Trim();
+                else if (stripped.StartsWith("iPhone · ", StringComparison.OrdinalIgnoreCase))
+                    stripped = stripped.Substring("iPhone · ".Length).Trim();
+
+                bool looksMessy =
+                    stripped.Contains('{') || stripped.Contains('}') ||
+                    stripped.Contains('\\') || stripped.Contains('!') ||
+                    Regex.IsMatch(stripped, @"_[a-z0-9]{10,}$", RegexOptions.IgnoreCase) ||
+                    Regex.IsMatch(stripped, @"^(com|org|net|ru|io)\.[a-z0-9_]+\.[a-z0-9_.]+$", RegexOptions.IgnoreCase);
+
+                if (!looksMessy && !string.IsNullOrWhiteSpace(stripped))
+                {
+                    return (stripped, "#8EA2FF", stripped.ToLowerInvariant());
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                string? regName = TryReadAppDisplayNameFromRegistry(id);
+                if (!string.IsNullOrWhiteSpace(regName))
+                {
+                    return (regName, "#8EA2FF", regName.ToLowerInvariant());
+                }
+            }
+
+            string clean = id;
             int bang = clean.IndexOf('!');
             if (bang > 0) clean = clean.Substring(0, bang);
+            clean = Regex.Replace(clean, @"^\{[0-9A-Fa-f-]+\}\\", "");
             int slash = Math.Max(clean.LastIndexOf('\\'), clean.LastIndexOf('/'));
             if (slash >= 0 && slash < clean.Length - 1) clean = clean.Substring(slash + 1);
             if (clean.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) clean = clean.Substring(0, clean.Length - 4);
-            int dot = clean.IndexOf('.');
-            if (dot > 0 && clean.Length > 18) clean = clean.Substring(clean.LastIndexOf('.') + 1);
-            if (string.IsNullOrWhiteSpace(clean)) clean = "Windows";
-            return (clean, "#8EA2FF");
+            clean = Regex.Replace(clean, @"_[a-z0-9]{10,15}$", "", RegexOptions.IgnoreCase);
+            foreach (var prefix in new[] { "com.squirrel.", "Microsoft.", "Windows.", "com.", "org.", "net." })
+            {
+                if (clean.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    clean = clean.Substring(prefix.Length);
+            }
+            if (clean.Contains('.'))
+            {
+                string last = clean.Substring(clean.LastIndexOf('.') + 1);
+                if (last.Length >= 2) clean = last;
+            }
+            clean = clean.Replace('_', ' ').Trim();
+            if (string.IsNullOrWhiteSpace(clean)) return ("Windows", "#5AC8FA", "windows");
+            if (char.IsLower(clean[0])) clean = char.ToUpper(clean[0]) + clean.Substring(1);
+            return (clean, "#8EA2FF", clean.ToLowerInvariant());
         }
 
-        public bool TryFocusAppWindow(string appId, string appName)
+        private static string? TryReadAppDisplayNameFromRegistry(string appId)
+        {
+            foreach (var root in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            {
+                try
+                {
+                    using var key = root.OpenSubKey($@"Software\Classes\AppUserModelId\{appId}");
+                    if (key == null) continue;
+                    string? disp = key.GetValue("DisplayName") as string;
+                    if (!string.IsNullOrWhiteSpace(disp) && !disp.StartsWith('@'))
+                    {
+                        return disp.Trim();
+                    }
+                }
+                catch { }
+            }
+            return null;
+        }
+
+        private static (string appName, string accentHex) MapAppMetadata(string appId)
+        {
+            var (displayName, accentHex, _) = NormalizeAppInfo(appId);
+            return (displayName, accentHex);
+        }
+
+        public bool TryFocusAppWindow(string appId, string appName) =>
+            TryOpenOrFocusApp(appId, appName);
+
+        public static bool TryOpenOrFocusApp(string? appId, string? appName)
         {
             try
             {
-                string[] keywords = appName switch
+                var (displayName, _, appKey) = NormalizeAppInfo(appId, appName);
+                string[] keywords = appKey switch
                 {
-                    "Telegram" => new[] { "Telegram" },
-                    "Discord" => new[] { "Discord", "Vesktop", "Equibop" },
-                    "WhatsApp" => new[] { "WhatsApp" },
-                    "Steam" => new[] { "steam", "steamwebhelper" },
-                    "Opera" => new[] { "opera" },
-                    "Chrome" => new[] { "chrome" },
-                    "Edge" => new[] { "msedge" },
-                    "Firefox" => new[] { "firefox" },
-                    "Spotify" => new[] { "Spotify" },
-                    _ => new[] { appName }
+                    "telegram" => new[] { "Telegram", "AyuGram", "Kotatogram", "Unigram" },
+                    "discord" => new[] { "Discord", "Vesktop", "Equibop" },
+                    "whatsapp" => new[] { "WhatsApp" },
+                    "steam" => new[] { "steam", "steamwebhelper" },
+                    "opera" => new[] { "opera" },
+                    "chrome" => new[] { "chrome" },
+                    "yandex" => new[] { "browser" },
+                    "edge" => new[] { "msedge" },
+                    "firefox" => new[] { "firefox" },
+                    "spotify" => new[] { "Spotify" },
+                    "vk" => new[] { "VKMessenger", "vk" },
+                    "vscode" => new[] { "Code" },
+                    _ => string.IsNullOrWhiteSpace(displayName) ? Array.Empty<string>() : new[] { displayName }
                 };
+
+                var matchedPids = new HashSet<uint>();
+                string? matchedExePath = null;
+                string idLower = (appId ?? string.Empty).ToLowerInvariant();
 
                 var procs = Process.GetProcesses();
                 try
@@ -489,13 +708,13 @@ namespace Niobe.Services
                     {
                         try
                         {
-                            if (p.MainWindowHandle == IntPtr.Zero) continue;
+                            string pName = p.ProcessName;
                             bool match = false;
                             foreach (string kw in keywords)
                             {
                                 if (!string.IsNullOrWhiteSpace(kw) &&
-                                    (p.ProcessName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
-                                     appId.Contains(kw, StringComparison.OrdinalIgnoreCase)))
+                                    (pName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+                                     (!string.IsNullOrEmpty(idLower) && pName.Length >= 4 && idLower.Contains(pName, StringComparison.OrdinalIgnoreCase))))
                                 {
                                     match = true;
                                     break;
@@ -503,9 +722,17 @@ namespace Niobe.Services
                             }
                             if (match)
                             {
-                                Win32.ShowWindow(p.MainWindowHandle, Win32.SW_RESTORE);
-                                Win32.SetForegroundWindow(p.MainWindowHandle);
-                                return true;
+                                matchedPids.Add((uint)p.Id);
+                                if (matchedExePath == null)
+                                {
+                                    try
+                                    {
+                                        string? mod = p.MainModule?.FileName;
+                                        if (!string.IsNullOrWhiteSpace(mod) && File.Exists(mod))
+                                            matchedExePath = mod;
+                                    }
+                                    catch { }
+                                }
                             }
                         }
                         catch { }
@@ -515,6 +742,69 @@ namespace Niobe.Services
                 {
                     foreach (var p in procs) p.Dispose();
                 }
+
+                // Step 1: Active or minimized top-level window belonging to a matched PID
+                if (matchedPids.Count > 0)
+                {
+                    IntPtr bestHwnd = IntPtr.Zero;
+                    Win32.EnumWindows((hWnd, lParam) =>
+                    {
+                        Win32.GetWindowThreadProcessId(hWnd, out uint wPid);
+                        if (!matchedPids.Contains(wPid)) return true;
+                        bool visible = Win32.IsWindowVisible(hWnd);
+                        bool iconic = Win32.IsIconic(hWnd);
+                        if ((!visible && !iconic) || Win32.IsWindowCloaked(hWnd)) return true;
+
+                        if (Win32.GetWindowRect(hWnd, out var rect) && (iconic || (rect.Width > 120 && rect.Height > 80)))
+                        {
+                            bestHwnd = hWnd;
+                            return false;
+                        }
+                        return true;
+                    }, IntPtr.Zero);
+
+                    if (bestHwnd != IntPtr.Zero)
+                    {
+                        Win32.ShowWindow(bestHwnd, Win32.SW_RESTORE);
+                        Win32.ShowWindow(bestHwnd, Win32.SW_SHOW);
+                        Win32.SetForegroundWindow(bestHwnd);
+                        return true;
+                    }
+                }
+
+                // Step 2: App is running in system tray — re-launch its exe so single-instance restores the window
+                if (!string.IsNullOrWhiteSpace(matchedExePath) && File.Exists(matchedExePath))
+                {
+                    Process.Start(new ProcessStartInfo(matchedExePath) { UseShellExecute = true });
+                    return true;
+                }
+
+                // Step 3: UWP / Microsoft Store AppUserModelId
+                if (!string.IsNullOrWhiteSpace(appId) && appId.Contains('!'))
+                {
+                    Process.Start(new ProcessStartInfo("explorer.exe", $"shell:AppsFolder\\{appId}") { UseShellExecute = true });
+                    return true;
+                }
+
+                // Step 4: Registered desktop protocol URI (e.g. clicking a mobile Telegram/Discord notification)
+                (string scheme, string uri)? proto = appKey switch
+                {
+                    "telegram" => ("tg", "tg://"),
+                    "discord" => ("discord", "discord://"),
+                    "whatsapp" => ("whatsapp", "whatsapp://"),
+                    "steam" => ("steam", "steam://open/main"),
+                    "spotify" => ("spotify", "spotify:"),
+                    _ => null
+                };
+                if (proto != null)
+                {
+                    using var key = Registry.ClassesRoot.OpenSubKey(proto.Value.scheme);
+                    if (key != null)
+                    {
+                        Process.Start(new ProcessStartInfo(proto.Value.uri) { UseShellExecute = true });
+                        return true;
+                    }
+                }
             }
             catch { }
             return false;
@@ -523,6 +813,8 @@ namespace Niobe.Services
         public void Dispose()
         {
             _disposed = true;
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+            RestoreQuietHoursIfNeeded();
             StopWatching();
         }
     }

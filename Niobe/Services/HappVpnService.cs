@@ -979,6 +979,7 @@ namespace Niobe.Services
                     Process.Start(psi);
 
                     // Wait for Happ to initialize its windows
+                    bool windowsReady = false;
                     for (int i = 0; i < 35; i++)
                     {
                         await Task.Delay(200);
@@ -986,11 +987,26 @@ namespace Niobe.Services
                         if (tH != IntPtr.Zero && mH != IntPtr.Zero)
                         {
                             PrepareHappMainWindow(mH);
-                            return true;
+                            windowsReady = true;
+                            break;
                         }
                     }
 
-                    return false;
+                    if (!windowsReady) return false;
+
+                    // On cold start, wait until happd-* pipe appears (up to 4.0s) and let Qt finish binding tray menu actions
+                    for (int j = 0; j < 20; j++)
+                    {
+                        try
+                        {
+                            string[] pipes = Directory.GetFiles(@"\\.\pipe\", "happd-*");
+                            if (pipes.Length > 0) break;
+                        }
+                        catch { }
+                        await Task.Delay(200);
+                    }
+                    await Task.Delay(1000);
+                    return true;
                 }
                 catch
                 {
@@ -1350,6 +1366,8 @@ namespace Niobe.Services
 
         public async Task ToggleAsync()
         {
+            if (IsConnecting) return;
+
             if (IsConnected)
             {
                 await DisconnectAsync();
@@ -1403,6 +1421,11 @@ namespace Niobe.Services
             return (trayHwnd, mainHwnd);
         }
 
+        private static bool HasVpnCoreProcess() =>
+            ProcessHelper.HasProcess("xray") ||
+            ProcessHelper.HasProcess("xray-core") ||
+            ProcessHelper.HasProcess("sing-box");
+
         private async Task<bool> TriggerTrayActionAsync()
         {
             bool running = await EnsureHappRunningAsync();
@@ -1435,7 +1458,9 @@ namespace Niobe.Services
                     Niobe.Native.Win32.SetCursorPos(parkX, parkY);
                     await Task.Delay(20);
 
-                    // Open tray context menu
+                    // Focus tray window and open tray context menu
+                    Niobe.Native.Win32.SetForegroundWindow(trayHwnd);
+                    await Task.Delay(25);
                     Niobe.Native.Win32.PostMessage(trayHwnd, 0x0464, (IntPtr)1, (IntPtr)0x7B);
 
                     // Find popup menu window (Qt...Popup...)
@@ -1470,10 +1495,17 @@ namespace Niobe.Services
                         Niobe.Native.Win32.SetWindowLong(menuHwnd, Niobe.Native.Win32.GWL_EXSTYLE, ex | Niobe.Native.Win32.WS_EX_LAYERED);
                         Niobe.Native.Win32.SetLayeredWindowAttributes(menuHwnd, 0, 1, Niobe.Native.Win32.LWA_ALPHA);
 
+                        Niobe.Native.Win32.SetForegroundWindow(menuHwnd);
+                        await Task.Delay(35);
+
                         const uint WM_KEYDOWN = 0x0100;
                         const uint WM_KEYUP = 0x0101;
+                        const uint WM_MOUSEMOVE = 0x0200;
+                        const uint WM_LBUTTONDOWN = 0x0201;
+                        const uint WM_LBUTTONUP = 0x0202;
                         const int VK_DOWN = 0x28;
                         const int VK_RETURN = 0x0D;
+                        const int VK_ESCAPE = 0x1B;
 
                         Niobe.Native.Win32.PostMessage(menuHwnd, WM_KEYDOWN, (IntPtr)VK_DOWN, IntPtr.Zero);
                         await Task.Delay(25);
@@ -1482,6 +1514,25 @@ namespace Niobe.Services
                         Niobe.Native.Win32.PostMessage(menuHwnd, WM_KEYDOWN, (IntPtr)VK_RETURN, IntPtr.Zero);
                         await Task.Delay(25);
                         Niobe.Native.Win32.PostMessage(menuHwnd, WM_KEYUP, (IntPtr)VK_RETURN, IntPtr.Zero);
+                        await Task.Delay(60);
+
+                        // Fallback: if Qt ignored keystrokes on first popup open, click the first menu item directly
+                        if (Niobe.Native.Win32.IsWindowVisible(menuHwnd))
+                        {
+                            IntPtr itemPos = (IntPtr)((16 << 16) | 28);
+                            Niobe.Native.Win32.PostMessage(menuHwnd, WM_MOUSEMOVE, IntPtr.Zero, itemPos);
+                            await Task.Delay(20);
+                            Niobe.Native.Win32.PostMessage(menuHwnd, WM_LBUTTONDOWN, (IntPtr)1, itemPos);
+                            await Task.Delay(25);
+                            Niobe.Native.Win32.PostMessage(menuHwnd, WM_LBUTTONUP, IntPtr.Zero, itemPos);
+                            await Task.Delay(60);
+                        }
+
+                        if (Niobe.Native.Win32.IsWindowVisible(menuHwnd))
+                        {
+                            Niobe.Native.Win32.PostMessage(menuHwnd, WM_KEYDOWN, (IntPtr)VK_ESCAPE, IntPtr.Zero);
+                            Niobe.Native.Win32.PostMessage(menuHwnd, WM_KEYUP, (IntPtr)VK_ESCAPE, IntPtr.Zero);
+                        }
                     }
 
                     Niobe.Native.Win32.SetCursorPos(origCursor.X, origCursor.Y);
@@ -1502,6 +1553,8 @@ namespace Niobe.Services
 
         public async Task ConnectAsync()
         {
+            if (IsConnecting) return;
+
             if (!IsHappInstalled)
             {
                 ErrorOccurred?.Invoke("Клиент HAPP не найден");
@@ -1509,21 +1562,38 @@ namespace Niobe.Services
                 return;
             }
 
+            if (await CheckIsVpnConnectedAsync())
+            {
+                IsConnected = true;
+                IsConnecting = false;
+                VpnStateChanged?.Invoke(true, SelectedServer);
+                return;
+            }
+
+            bool coldStarted = !ProcessHelper.HasProcess("Happ");
+
             IsConnecting = true;
             VpnStateChanged?.Invoke(false, SelectedServer);
 
             await EnsureHappRunningAsync();
-            await TriggerTrayActionAsync();
+            bool triggered = await TriggerTrayActionAsync();
 
-            for (int i = 0; i < 10; i++)
+            for (int i = 0; i < 18; i++)
             {
-                await Task.Delay(500);
+                await Task.Delay(450);
                 if (await CheckIsVpnConnectedAsync())
                 {
                     IsConnected = true;
                     IsConnecting = false;
                     VpnStateChanged?.Invoke(true, SelectedServer);
                     return;
+                }
+
+                bool shouldRetry = !HasVpnCoreProcess() &&
+                    ((!triggered && i == 1) || i == 5 || (coldStarted && i == 10));
+                if (shouldRetry)
+                {
+                    triggered = await TriggerTrayActionAsync();
                 }
             }
 

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -89,6 +90,8 @@ namespace Niobe
         private readonly System.Text.StringBuilder _enumClassBuf = new(256);
         private double _lastRenderTime = -1;
         private string _lastClockText = "";
+        private string _lastMainClockTime = "";
+        private string _lastMainClockDate = "";
         private ulong _prevCpuIdle;
         private ulong _prevCpuKernel;
         private ulong _prevCpuUser;
@@ -119,6 +122,7 @@ namespace Niobe
         private const double EXPANDED_HEIGHT = 398;
         private const double IPHONE_BAR_WIDTH = 136;
         private const double IPHONE_BAR_HEIGHT = 10;
+        private string _appVersionLabel = "v1.3.0";
 
         private AudioSourceInfo _currentSource = AudioSourceInfo.FromAppIdOrProcess("");
         private string? _pinnedProcessName = null;
@@ -180,7 +184,7 @@ namespace Niobe
             _clockTimer.Tick += (s, e) => UpdateClock();
             _clockTimer.Start();
 
-            _topmostWatchdogTimer.Interval = TimeSpan.FromSeconds(3);
+            _topmostWatchdogTimer.Interval = TimeSpan.FromMilliseconds(700);
             _topmostWatchdogTimer.Tick += (s, e) => EnsureTopmost();
             _topmostWatchdogTimer.Start();
 
@@ -230,7 +234,7 @@ namespace Niobe
             _collapseDebounceTimer.Tick += (s, e) =>
             {
                 _collapseDebounceTimer.Stop();
-                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile && !_isContextMenuOpen)
+                if (!_isPinned && !PillBorder.IsMouseOver && _isExpanded && !_isImagePreviewOpen && !_isFolderDialogOpen && !_isDraggingExternalFile && !_isContextMenuOpen && !IsToolsTextBoxFocused())
                 {
                     CollapseNiobe();
                 }
@@ -304,6 +308,9 @@ namespace Niobe
             SwitchTab(0);
             InitializeSyncService();
             InitializeLiveActivities();
+            InitializeWeather();
+            InitializeToolsTab();
+            Deactivated += (s, e) => { if (_activeTabIndex == 6) System.Windows.Input.Keyboard.ClearFocus(); };
             _ = RunStartupUpdateCheckAsync();
 
             try
@@ -323,8 +330,8 @@ namespace Niobe
                     verLabel = ver != null ? $"v{ver.Major}.{ver.Minor}.{ver.Build}" : "v1.3.0";
                 }
 
+                _appVersionLabel = verLabel;
                 if (NiobeVersionText != null) NiobeVersionText.Text = verLabel;
-                if (SettingsVersionText != null) SettingsVersionText.Text = verLabel;
             }
             catch { }
 
@@ -400,11 +407,46 @@ namespace Niobe
 
         private void UpdateClock()
         {
-            string nowText = DateTime.Now.ToString("HH:mm");
-            if (nowText != _lastClockText && ClockText != null)
+            var now = DateTime.Now;
+            string compactText = now.ToString("HH:mm");
+            if (compactText != _lastClockText && ClockText != null)
             {
-                _lastClockText = nowText;
-                ClockText.Text = nowText;
+                _lastClockText = compactText;
+                ClockText.Text = compactText;
+            }
+
+            if (MainFooterClockTimeText != null)
+            {
+                string fmt = _settings.MainClock24Hour
+                    ? (_settings.MainClockShowSeconds ? "HH:mm:ss" : "HH:mm")
+                    : (_settings.MainClockShowSeconds ? "h:mm:ss tt" : "h:mm tt");
+                string timeText = _settings.MainClock24Hour
+                    ? now.ToString(fmt)
+                    : now.ToString(fmt, CultureInfo.InvariantCulture);
+
+                if (timeText != _lastMainClockTime)
+                {
+                    _lastMainClockTime = timeText;
+                    MainFooterClockTimeText.Text = timeText;
+                }
+            }
+
+            if (MainFooterClockDateText != null && _settings.MainClockShowDate)
+            {
+                var ru = CultureInfo.GetCultureInfo("ru-RU");
+                string rawDate = now.ToString("ddd, d MMM", ru);
+                string capDate = rawDate.Length > 0 ? char.ToUpper(rawDate[0], ru) + rawDate.Substring(1) : rawDate;
+                string dateText = $" · {capDate}";
+                if (dateText != _lastMainClockDate)
+                {
+                    _lastMainClockDate = dateText;
+                    MainFooterClockDateText.Text = dateText;
+                }
+            }
+
+            if (_pcShutdownTargetUtc.HasValue || _rebootConfirmPending || _shutdownNowConfirmPending)
+            {
+                TickShutdownTimerUI();
             }
         }
 
@@ -425,6 +467,35 @@ namespace Niobe
             return false;
         }
 
+        private bool IsCoveredByExternalWindow()
+        {
+            if (_hWnd == IntPtr.Zero) return false;
+            uint myPid = (uint)Environment.ProcessId;
+            IntPtr prev = Win32.GetWindow(_hWnd, Win32.GW_HWNDPREV);
+            int guard = 0;
+            while (prev != IntPtr.Zero && guard++ < 64)
+            {
+                if (Win32.IsWindowVisible(prev) && !Win32.IsWindowCloaked(prev))
+                {
+                    Win32.GetWindowThreadProcessId(prev, out uint pid);
+                    if (pid != myPid &&
+                        Win32.GetWindowRect(prev, out Win32.RECT r) &&
+                        r.Width > 0 && r.Height > 0)
+                    {
+                        return true;
+                    }
+                }
+                prev = Win32.GetWindow(prev, Win32.GW_HWNDPREV);
+            }
+            return false;
+        }
+
+        private bool HasFloatingDialogOpen()
+        {
+            return (_settingsWindow != null && _settingsWindow.IsVisible) ||
+                   (_bugReportWindow != null && _bugReportWindow.IsVisible);
+        }
+
         public void EnsureTopmost()
         {
             if (_hWnd != IntPtr.Zero && !_isSnippingActive && !_isHiddenForCapture && Visibility == Visibility.Visible)
@@ -433,13 +504,18 @@ namespace Niobe
                     Win32.GetWindowRect(_hWnd, out Win32.RECT curRect) &&
                     (Math.Abs(curRect.Left - _targetWindowLeftPx) > 1 || Math.Abs(curRect.Top - _targetWindowTopPx) > 1);
 
-                if (_isContextMenuOpen || HasVisibleWpfPopup())
+                if (_isContextMenuOpen || HasVisibleWpfPopup() || HasFloatingDialogOpen())
                 {
                     if (needsMove)
                     {
                         Win32.SetWindowPos(_hWnd, IntPtr.Zero, _targetWindowLeftPx, _targetWindowTopPx, 0, 0,
                             Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
                     }
+                    return;
+                }
+
+                if (!needsMove && !IsCoveredByExternalWindow())
+                {
                     return;
                 }
 
@@ -463,12 +539,14 @@ namespace Niobe
         private void TriggerScreenshotFromHotkey()
         {
             var now = DateTime.UtcNow;
-            if (_isCaptureInProgress || (now - _lastScreenshotTriggerUtc).TotalMilliseconds < 350)
+            if (_isCaptureInProgress || (now - _lastScreenshotTriggerUtc).TotalMilliseconds < 600)
                 return;
 
             _lastScreenshotTriggerUtc = now;
             _ = LaunchNiobeCaptureAsync(CaptureOverlayMode.Region);
         }
+
+        private bool NeedsKeyboardFocus() => _isWifiPasswordOpen || (_isExpanded && _activeTabIndex == 6);
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
@@ -483,7 +561,7 @@ namespace Niobe
                 }
             }
 
-            if (msg == Win32.WM_MOUSEACTIVATE && SettingsOverlay?.Visibility != Visibility.Visible)
+            if (msg == Win32.WM_MOUSEACTIVATE && !NeedsKeyboardFocus())
             {
                 handled = true;
                 return new IntPtr(Win32.MA_NOACTIVATE);
@@ -569,8 +647,16 @@ namespace Niobe
 
                     if (_hWnd != IntPtr.Zero)
                     {
-                        Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, physLeft, physTop, 0, 0,
-                            Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                        if (HasFloatingDialogOpen())
+                        {
+                            Win32.SetWindowPos(_hWnd, IntPtr.Zero, physLeft, physTop, 0, 0,
+                                Win32.SWP_NOSIZE | Win32.SWP_NOZORDER | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                        }
+                        else
+                        {
+                            Win32.SetWindowPos(_hWnd, Win32.HWND_TOPMOST, physLeft, physTop, 0, 0,
+                                Win32.SWP_NOSIZE | Win32.SWP_NOACTIVATE | Win32.SWP_NOOWNERZORDER);
+                        }
                     }
                     return;
                 }
@@ -613,9 +699,13 @@ namespace Niobe
             _fullscreenWatchdogTimer.Stop();
             _previewReleaseTimer.Stop();
             _idleTrimTimer.Stop();
+            _weatherRefreshTimer.Stop();
             _hideTimer?.Stop();
             _errorBannerTimer?.Stop();
 
+            StopBluetoothNearbyScan();
+            try { _settingsWindow?.Close(); _settingsWindow = null; } catch { }
+            try { _bugReportWindow?.Close(); _bugReportWindow = null; } catch { }
             try { _imagePreviewWindow?.Close(); _imagePreviewWindow = null; } catch { }
             try { _toastHostWindow?.Close(); _toastHostWindow = null; } catch { }
             foreach (var pin in _pinnedScreenshots.ToArray())

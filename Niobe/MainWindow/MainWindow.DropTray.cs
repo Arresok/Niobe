@@ -569,8 +569,32 @@ namespace Niobe
                 try { Clipboard.SetText(otp); } catch { }
             }
 
+            var (cleanAppName, cleanAccent, _) = WindowsNotificationService.NormalizeAppInfo(payload.AppPackage, payload.AppName);
+            string effectiveAccent = string.IsNullOrWhiteSpace(payload.AccentHex) ? cleanAccent : payload.AccentHex;
+
+            var normalizedPayload = new NotificationSyncPayload
+            {
+                NotificationId = payload.NotificationId,
+                AppPackage = payload.AppPackage,
+                AppName = cleanAppName,
+                AppIconBase64 = payload.AppIconBase64,
+                Title = payload.Title,
+                Body = payload.Body,
+                CanReply = payload.CanReply,
+                OtpCode = otp,
+                AccentHex = effectiveAccent,
+                TimestampUtc = payload.TimestampUtc
+            };
+
+            NotificationSoundService.PlayNotification(_settings);
             var host = EnsureToastHostWindow();
-            host.ShowNotification(payload, fromDeviceId, fromDeviceName);
+            host.ShowNotification(
+                normalizedPayload,
+                fromDeviceId,
+                fromDeviceName,
+                localFilePath: null,
+                iconFilePath: null,
+                onCardClick: () => WindowsNotificationService.TryOpenOrFocusApp(payload.AppPackage, cleanAppName));
         }
 
         private async Task HandleIncomingFileOfferAsync(NiobeSyncService sourceClient, FileOfferPayload offer, string fromDeviceId, string fromDeviceName)
@@ -615,6 +639,7 @@ namespace Niobe
 
                 if (_settings.SyncNotifications)
                 {
+                    NotificationSoundService.PlayNotification(_settings);
                     var host = EnsureToastHostWindow();
                     var notif = new NotificationSyncPayload
                     {
@@ -633,11 +658,11 @@ namespace Niobe
 
         private void ShowLocalDemoToast()
         {
-            var host = EnsureToastHostWindow();
             var demo = new NotificationSyncPayload
             {
                 NotificationId = "demo-" + Guid.NewGuid().ToString("N")[..6],
-                AppName = "Android · Telegram",
+                AppPackage = "org.telegram.messenger",
+                AppName = "Telegram",
                 Title = "Код подтверждения входа",
                 Body = "Ваш одноразовый код: 593014. Никому не передавайте этот код.",
                 CanReply = true,
@@ -645,7 +670,7 @@ namespace Niobe
                 AccentHex = string.Format("#{0:X2}{1:X2}{2:X2}", _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
                 TimestampUtc = DateTimeOffset.UtcNow
             };
-            host.ShowNotification(demo, string.Empty, "Android (тест)");
+            OnSyncNotificationReceived(demo, string.Empty, "Android (тест)", allowWithoutSyncEnabled: true);
         }
 
         #region DropTray Drag & Drop

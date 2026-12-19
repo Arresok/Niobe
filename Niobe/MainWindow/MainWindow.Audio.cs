@@ -214,12 +214,6 @@ namespace Niobe
         private void OpenSourcesDialog()
         {
             if (SourcesMixerOverlay == null) return;
-            if (SettingsOverlay != null && SettingsOverlay.Visibility == Visibility.Visible)
-            {
-                SettingsOverlay.BeginAnimation(OpacityProperty, null);
-                SettingsOverlay.Visibility = Visibility.Collapsed;
-                SettingsOverlay.Opacity = 0.0;
-            }
             PopulateSourcesDialog();
             SourcesMixerOverlay.Visibility = Visibility.Visible;
             var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))

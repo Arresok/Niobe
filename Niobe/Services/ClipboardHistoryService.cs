@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Niobe.Native;
 using Niobe.Sync.Protocol;
@@ -48,6 +50,7 @@ namespace Niobe.Services
     {
         private int _maxEntries = 30;
         private readonly object _sync = new();
+        private readonly SemaphoreSlim _refreshGate = new(1, 1);
         private readonly List<ClipboardEntry> _entries = new();
         private readonly string _storagePath;
         private readonly string _imageCacheDir;
@@ -129,102 +132,114 @@ namespace Niobe.Services
         {
             if (_disposed) return;
 
+            await _refreshGate.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (!WinRtClipboard.IsHistoryEnabled())
-                {
-                    HistoryUpdated?.Invoke(this, EventArgs.Empty);
-                    return;
-                }
+                if (_disposed) return;
 
-                var result = await WinRtClipboard.GetHistoryItemsAsync();
-                if (result.Status == ClipboardHistoryItemsResultStatus.Success && result.Items != null)
+                try
                 {
-                    HashSet<string> knownIds;
-                    lock (_sync)
+                    if (!WinRtClipboard.IsHistoryEnabled())
                     {
-                        knownIds = new HashSet<string>(
-                            _entries.Where(e => !string.IsNullOrEmpty(e.Id) && (!e.IsImage || e.HasImage))
-                                    .Select(e => e.Id),
-                            StringComparer.Ordinal);
+                        HistoryUpdated?.Invoke(this, EventArgs.Empty);
+                        return;
                     }
 
-                    var extracted = new List<ClipboardEntry>();
-                    int limit = Math.Min(result.Items.Count, 25);
-
-                    for (int i = 0; i < limit; i++)
+                    var result = await WinRtClipboard.GetHistoryItemsAsync();
+                    if (result.Status == ClipboardHistoryItemsResultStatus.Success && result.Items != null)
                     {
-                        var item = result.Items[i];
-                        if (!string.IsNullOrEmpty(item.Id) && knownIds.Contains(item.Id))
-                            continue;
-
-                        try
+                        HashSet<string> knownIds;
+                        lock (_sync)
                         {
-                            var content = item.Content;
-                            if (content.Contains(StandardDataFormats.Text))
+                            knownIds = new HashSet<string>(
+                                _entries.Where(e => !string.IsNullOrEmpty(e.Id) && (!e.IsImage || e.HasImage))
+                                        .Select(e => e.Id),
+                                StringComparer.Ordinal);
+                        }
+
+                        var extracted = new List<ClipboardEntry>();
+                        int limit = Math.Min(result.Items.Count, 25);
+
+                        for (int i = 0; i < limit; i++)
+                        {
+                            var item = result.Items[i];
+                            if (!string.IsNullOrEmpty(item.Id) && knownIds.Contains(item.Id))
+                                continue;
+
+                            try
                             {
-                                string text = await content.GetTextAsync();
-                                if (!string.IsNullOrWhiteSpace(text))
+                                var content = item.Content;
+                                if (content.Contains(StandardDataFormats.Text))
                                 {
-                                    extracted.Add(new ClipboardEntry
+                                    string text = await content.GetTextAsync();
+                                    if (!string.IsNullOrWhiteSpace(text))
                                     {
-                                        Id = item.Id,
-                                        IsImage = false,
-                                        Text = text,
-                                        Timestamp = item.Timestamp,
-                                        WinRtItem = item
-                                    });
-                                }
-                            }
-                            else if (content.Contains(StandardDataFormats.Bitmap))
-                            {
-                                var streamRef = await content.GetBitmapAsync();
-                                if (streamRef != null)
-                                {
-                                    byte[]? bytes = await ReadStreamBytesAsync(streamRef);
-                                    if (bytes != null && bytes.Length > 0)
-                                    {
-                                        (int w, int h) = GetImageDimensions(bytes);
-                                        var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes);
-                                        if (!string.IsNullOrEmpty(cachePath))
+                                        extracted.Add(new ClipboardEntry
                                         {
-                                            extracted.Add(new ClipboardEntry
+                                            Id = item.Id,
+                                            IsImage = false,
+                                            Text = text,
+                                            Timestamp = item.Timestamp,
+                                            WinRtItem = item
+                                        });
+                                    }
+                                }
+                                else if (content.Contains(StandardDataFormats.Bitmap))
+                                {
+                                    var streamRef = await content.GetBitmapAsync();
+                                    if (streamRef != null)
+                                    {
+                                        byte[]? bytes = await ReadStreamBytesAsync(streamRef);
+                                        if (bytes != null && bytes.Length > 0)
+                                        {
+                                            (int w, int h) = GetImageDimensions(bytes);
+                                            if (w <= 0 || h <= 0) continue;
+
+                                            var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes);
+                                            if (!string.IsNullOrEmpty(cachePath))
                                             {
-                                                Id = item.Id,
-                                                IsImage = true,
-                                                ImageCachePath = cachePath,
-                                                ImageHash = hash,
-                                                ImageByteSize = byteSize,
-                                                ImageWidth = w,
-                                                ImageHeight = h,
-                                                Timestamp = item.Timestamp,
-                                                WinRtItem = item
-                                            });
+                                                extracted.Add(new ClipboardEntry
+                                                {
+                                                    Id = item.Id,
+                                                    IsImage = true,
+                                                    ImageCachePath = cachePath,
+                                                    ImageHash = hash,
+                                                    ImageByteSize = byteSize,
+                                                    ImageWidth = w,
+                                                    ImageHeight = h,
+                                                    Timestamp = item.Timestamp,
+                                                    WinRtItem = item
+                                                });
+                                            }
                                         }
                                     }
                                 }
                             }
+                            catch { }
                         }
-                        catch { }
-                    }
 
-                    if (extracted.Count > 0)
-                    {
-                        lock (_sync)
+                        if (extracted.Count > 0)
                         {
-                            // Merge in reverse so the first extracted item stays at the top
-                            for (int i = extracted.Count - 1; i >= 0; i--)
+                            lock (_sync)
                             {
-                                UpsertEntryLocked(extracted[i], moveToTop: true);
+                                for (int i = 0; i < extracted.Count; i++)
+                                {
+                                    UpsertEntryLocked(extracted[i], moveToTop: false);
+                                }
+                                SortEntriesByTimestampLocked();
+                                SavePersistedHistoryLocked();
                             }
-                            SavePersistedHistoryLocked();
                         }
                     }
                 }
-            }
-            catch { }
+                catch { }
 
-            HistoryUpdated?.Invoke(this, EventArgs.Empty);
+                HistoryUpdated?.Invoke(this, EventArgs.Empty);
+            }
+            finally
+            {
+                _refreshGate.Release();
+            }
         }
 
         public void OnClipboardUpdateMessage()
@@ -345,7 +360,7 @@ namespace Niobe.Services
                         byte[]? bytes = EncodeBitmapToPng(img);
                         if (bytes != null && bytes.Length > 0)
                         {
-                            var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes);
+                            var (cachePath, hash, byteSize) = SaveImageToDiskCache(bytes, img);
                             capturedHash = hash;
                             captured = new ClipboardEntry
                             {
@@ -430,6 +445,7 @@ namespace Niobe.Services
             {
                 entry.Timestamp = DateTimeOffset.Now;
                 UpsertEntryLocked(entry, moveToTop: true);
+                SortEntriesByTimestampLocked();
                 SavePersistedHistoryLocked();
             }
 
@@ -496,8 +512,12 @@ namespace Niobe.Services
                     break;
                 }
                 if (incoming.IsImage && existing.IsImage &&
-                    !string.IsNullOrEmpty(incoming.ImageHash) &&
-                    string.Equals(incoming.ImageHash, existing.ImageHash, StringComparison.OrdinalIgnoreCase))
+                    ((!string.IsNullOrEmpty(incoming.ImageHash) &&
+                      string.Equals(incoming.ImageHash, existing.ImageHash, StringComparison.OrdinalIgnoreCase)) ||
+                     (existing.ImageWidth > 0 && existing.ImageHeight > 0 &&
+                      existing.ImageWidth == incoming.ImageWidth &&
+                      existing.ImageHeight == incoming.ImageHeight &&
+                      Math.Abs((incoming.Timestamp - existing.Timestamp).TotalSeconds) <= 4.0)))
                 {
                     existingIndex = i;
                     break;
@@ -509,9 +529,11 @@ namespace Niobe.Services
                 var existing = _entries[existingIndex];
                 if (incoming.WinRtItem != null) existing.WinRtItem = incoming.WinRtItem;
                 if (!string.IsNullOrEmpty(incoming.Id)) existing.Id = incoming.Id;
-                if (!string.IsNullOrEmpty(incoming.ImageCachePath)) existing.ImageCachePath = incoming.ImageCachePath;
+                if (!string.IsNullOrEmpty(incoming.ImageCachePath) && File.Exists(incoming.ImageCachePath)) existing.ImageCachePath = incoming.ImageCachePath;
                 if (!string.IsNullOrEmpty(incoming.ImageHash)) existing.ImageHash = incoming.ImageHash;
                 if (incoming.ImageByteSize > 0) existing.ImageByteSize = incoming.ImageByteSize;
+                if (incoming.ImageWidth > 0) existing.ImageWidth = incoming.ImageWidth;
+                if (incoming.ImageHeight > 0) existing.ImageHeight = incoming.ImageHeight;
                 if (!string.IsNullOrEmpty(incoming.SourceDeviceName)) existing.SourceDeviceName = incoming.SourceDeviceName;
                 if (incoming.Timestamp > existing.Timestamp) existing.Timestamp = incoming.Timestamp;
 
@@ -533,6 +555,12 @@ namespace Niobe.Services
                 }
             }
 
+            SortEntriesByTimestampLocked();
+        }
+
+        private void SortEntriesByTimestampLocked()
+        {
+            _entries.Sort(static (a, b) => b.Timestamp.CompareTo(a.Timestamp));
             if (_entries.Count > _maxEntries)
             {
                 _entries.RemoveRange(_maxEntries, _entries.Count - _maxEntries);
@@ -565,6 +593,7 @@ namespace Niobe.Services
                             });
                         }
                     }
+                    SortEntriesByTimestampLocked();
                 }
             }
             catch { }
@@ -671,25 +700,70 @@ namespace Niobe.Services
             }
         }
 
-        private (string? path, string hash, long size) SaveImageToDiskCache(byte[] rawBytes)
+        private static string ComputeCanonicalImageHash(BitmapSource bmp)
+        {
+            try
+            {
+                BitmapSource src = bmp;
+                if (src.Format != PixelFormats.Bgra32)
+                {
+                    var conv = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+                    conv.Freeze();
+                    src = conv;
+                }
+
+                int w = src.PixelWidth;
+                int h = src.PixelHeight;
+                if (w <= 0 || h <= 0) return string.Empty;
+
+                int stride = w * 4;
+                byte[] buf = new byte[8 + (stride * h)];
+                BitConverter.TryWriteBytes(buf.AsSpan(0, 4), w);
+                BitConverter.TryWriteBytes(buf.AsSpan(4, 4), h);
+                src.CopyPixels(buf, stride, 8);
+                return SyncCryptoHelper.ComputeSha256Hex(buf);
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
+        private (string? path, string hash, long size) SaveImageToDiskCache(byte[] rawBytes, BitmapSource? preDecoded = null)
         {
             try
             {
                 byte[] bytes = rawBytes;
-                if (rawBytes.Length > 512 * 1024 && rawBytes.Length >= 2 && rawBytes[0] == (byte)'B' && rawBytes[1] == (byte)'M')
+                bool isPng = rawBytes.Length >= 8 &&
+                             rawBytes[0] == 0x89 &&
+                             rawBytes[1] == 0x50 &&
+                             rawBytes[2] == 0x4E &&
+                             rawBytes[3] == 0x47;
+
+                BitmapSource? decoded = preDecoded;
+                if (!isPng)
                 {
-                    var bmp = DecodeBitmapFromBytes(rawBytes);
-                    if (bmp != null)
+                    decoded ??= DecodeBitmapFromBytes(rawBytes);
+                    if (decoded != null)
                     {
-                        byte[]? pngBytes = EncodeBitmapToPng(bmp);
-                        if (pngBytes != null && pngBytes.Length > 0 && pngBytes.Length < rawBytes.Length)
+                        byte[]? pngBytes = EncodeBitmapToPng(decoded);
+                        if (pngBytes != null && pngBytes.Length > 0)
                         {
                             bytes = pngBytes;
                         }
                     }
                 }
+                else if (decoded == null)
+                {
+                    decoded = DecodeBitmapFromBytes(bytes);
+                }
 
-                string hash = SyncCryptoHelper.ComputeSha256Hex(bytes);
+                string hash = decoded != null ? ComputeCanonicalImageHash(decoded) : string.Empty;
+                if (string.IsNullOrEmpty(hash))
+                {
+                    hash = SyncCryptoHelper.ComputeSha256Hex(bytes);
+                }
+
                 Directory.CreateDirectory(_imageCacheDir);
                 string filePath = Path.Combine(_imageCacheDir, hash.Substring(0, 24) + ".img");
                 if (!File.Exists(filePath))
@@ -713,11 +787,18 @@ namespace Niobe.Services
                     _entries.Where(e => !string.IsNullOrEmpty(e.ImageCachePath)).Select(e => e.ImageCachePath!),
                     StringComparer.OrdinalIgnoreCase);
 
+                var nowUtc = DateTime.UtcNow;
                 foreach (string file in Directory.EnumerateFiles(_imageCacheDir, "*.img"))
                 {
                     if (!livePaths.Contains(file))
                     {
-                        try { File.Delete(file); } catch { }
+                        try
+                        {
+                            if ((nowUtc - File.GetLastWriteTimeUtc(file)).TotalSeconds < 30.0)
+                                continue;
+                            File.Delete(file);
+                        }
+                        catch { }
                     }
                 }
             }
@@ -764,6 +845,7 @@ namespace Niobe.Services
                 }
             }
             catch { }
+            try { _refreshGate.Dispose(); } catch { }
         }
     }
 }

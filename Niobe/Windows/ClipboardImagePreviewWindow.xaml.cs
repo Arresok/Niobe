@@ -51,8 +51,8 @@ namespace Niobe.Windows
 
             double screenW = SystemParameters.PrimaryScreenWidth;
             double screenH = SystemParameters.PrimaryScreenHeight;
-            double maxImgW = Math.Max(320, screenW * 0.65);
-            double maxImgH = Math.Max(240, screenH * 0.62);
+            double maxImgW = Math.Max(320, screenW * 0.84);
+            double maxImgH = Math.Max(240, screenH * 0.82);
 
             double targetW = srcW;
             double targetH = srcH;

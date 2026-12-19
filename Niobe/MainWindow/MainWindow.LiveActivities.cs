@@ -11,6 +11,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Niobe.Helpers;
 using Niobe.Services;
+using Niobe.Sync.Protocol;
 
 namespace Niobe
 {
@@ -93,7 +94,7 @@ namespace Niobe
         {
             if (_settings.TimerSoundEnabled)
             {
-                try { SystemSounds.Exclamation.Play(); } catch { }
+                TimerSoundService.PlayTimerComplete(_settings);
             }
 
             UpdateTimerTabUI();
@@ -106,40 +107,27 @@ namespace Niobe
                 ? (wasBreak ? $"Готов цикл #{_timerService.PomodoroCycle}" : $"Время перерыва ({_settings.PomodoroBreakMinutes} мин)")
                 : "Обратный отсчёт дошёл до 00:00";
 
-            if (_isExpanded)
+            var toastPayload = new NotificationSyncPayload
             {
-                ShowInfoBanner($"{title} · {body}", isError: false, durationSeconds: 5.5);
-                return;
-            }
-
-            string? actionLabel = mode == TimerRunMode.Pomodoro
-                ? (wasBreak ? "Старт фокуса" : "Старт перерыва")
-                : "+5 мин";
-
-            Action customAction = mode == TimerRunMode.Pomodoro
-                ? () =>
+                NotificationId = "timer-" + Guid.NewGuid().ToString("N")[..8],
+                AppPackage = "Niobe.Timer",
+                AppName = mode == TimerRunMode.Pomodoro ? "Помодоро" : "Таймер",
+                Title = title,
+                Body = body,
+                AccentHex = "#FF9F0A",
+                TimestampUtc = DateTimeOffset.UtcNow
+            };
+            EnsureToastHostWindow().ShowNotification(
+                toastPayload,
+                string.Empty,
+                "Niobe",
+                localFilePath: null,
+                iconFilePath: null,
+                onCardClick: () =>
                 {
-                    _timerService.StartOrResume();
-                    _selectedCompactActivity = CompactActivityKind.Timer;
-                }
-                : () =>
-                {
-                    _timerService.SetCountdownDuration(TimeSpan.FromMinutes(5));
-                    _timerService.StartOrResume();
-                    _selectedCompactActivity = CompactActivityKind.Timer;
-                };
-
-            var synthetic = new LocalWindowsNotification(
-                Order: 0,
-                AppId: "Niobe.Timer",
-                AppName: mode == TimerRunMode.Pomodoro ? "Помодоро" : "Таймер",
-                Title: title,
-                Body: body,
-                AccentHex: "#FF9F0A",
-                AppIconPath: null,
-                OtpCode: null);
-
-            ShowIslandNotificationBanner(synthetic, actionLabel, customAction);
+                    SwitchTab(4);
+                    ExpandNiobe();
+                });
         }
 
         private void OnDiscordCallStateChanged()
@@ -647,27 +635,37 @@ namespace Niobe
         private void OnWindowsNotificationArrived(LocalWindowsNotification notif)
         {
             if (!_settings.ShowWindowsNotificationsInIsland) return;
-            if (_isFullscreenMode && _settings.SuppressIslandNotifsInFullscreen && !_isExpanded) return;
+            if (_isFullscreenMode && _settings.SuppressIslandNotifsInFullscreen) return;
 
-            if (_isExpanded)
+            if (_settings.SyncAutoCopyOtp && !string.IsNullOrEmpty(notif.OtpCode))
             {
-                ShowInfoBanner($"{notif.AppName}: {notif.Title} — {notif.Body}", isError: false, durationSeconds: 5.5);
-                return;
+                try { Clipboard.SetText(notif.OtpCode); } catch { }
             }
 
-            string? actionLabel = !string.IsNullOrEmpty(notif.OtpCode) ? $"Код {notif.OtpCode}" : null;
-            Action? customAction = !string.IsNullOrEmpty(notif.OtpCode)
-                ? () =>
-                {
-                    try { Clipboard.SetText(notif.OtpCode); } catch { }
-                    if (IslandNotifActionText != null) IslandNotifActionText.Text = "Скопировано ✓";
-                }
-                : null;
-
-            ShowIslandNotificationBanner(notif, actionLabel, customAction);
+            var (cleanAppName, cleanAccent, _) = WindowsNotificationService.NormalizeAppInfo(notif.AppId, notif.AppName);
+            var payload = new NotificationSyncPayload
+            {
+                NotificationId = $"win-{notif.Order}-{Guid.NewGuid().ToString("N")[..6]}",
+                AppPackage = notif.AppId,
+                AppName = cleanAppName,
+                Title = notif.Title,
+                Body = notif.Body,
+                OtpCode = notif.OtpCode,
+                AccentHex = string.IsNullOrWhiteSpace(notif.AccentHex) ? cleanAccent : notif.AccentHex,
+                CanReply = false,
+                TimestampUtc = DateTimeOffset.UtcNow
+            };
+            NotificationSoundService.PlayNotification(_settings);
+            EnsureToastHostWindow().ShowNotification(
+                payload,
+                string.Empty,
+                "ПК",
+                localFilePath: null,
+                iconFilePath: notif.AppIconPath,
+                onCardClick: () => WindowsNotificationService.TryOpenOrFocusApp(notif.AppId, cleanAppName));
         }
 
-        private void ShowIslandNotificationBanner(LocalWindowsNotification notif, string? actionLabel, Action? customAction)
+        private void ShowIslandNotificationBanner(LocalWindowsNotification notif, string? actionLabel, Action? customAction, string? iconBase64 = null)
         {
             if (_isExpanded || _isHiddenForCapture || _isCaptureInProgress || PillBorder == null || IslandNotifView == null) return;
             if (_hideTimer != null && _hideTimer.IsEnabled) return;
@@ -699,7 +697,27 @@ namespace Niobe
             }
 
             bool loadedIcon = false;
-            if (!string.IsNullOrWhiteSpace(notif.AppIconPath) && File.Exists(notif.AppIconPath) && IslandNotifIconImage != null)
+            if (!string.IsNullOrWhiteSpace(iconBase64) && IslandNotifIconImage != null)
+            {
+                try
+                {
+                    byte[] iconBytes = Convert.FromBase64String(iconBase64);
+                    using var ms = new MemoryStream(iconBytes);
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 64;
+                    bmp.StreamSource = ms;
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    IslandNotifIconImage.Source = bmp;
+                    IslandNotifIconImage.Visibility = Visibility.Visible;
+                    if (IslandNotifIconGlyph != null) IslandNotifIconGlyph.Visibility = Visibility.Collapsed;
+                    loadedIcon = true;
+                }
+                catch { }
+            }
+            if (!loadedIcon && !string.IsNullOrWhiteSpace(notif.AppIconPath) && File.Exists(notif.AppIconPath) && IslandNotifIconImage != null)
             {
                 try
                 {
@@ -828,7 +846,7 @@ namespace Niobe
                 }
                 else
                 {
-                    _winNotifService.TryFocusAppWindow(notif.AppId, notif.AppName);
+                    WindowsNotificationService.TryOpenOrFocusApp(notif.AppId, notif.AppName);
                 }
             }
         }

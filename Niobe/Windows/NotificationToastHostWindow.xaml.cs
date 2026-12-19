@@ -97,20 +97,25 @@ namespace Niobe.Windows
             NotificationSyncPayload payload,
             string fromDeviceId,
             string fromDeviceName,
-            string? localFilePath = null)
+            string? localFilePath = null,
+            string? iconFilePath = null,
+            Action? onCardClick = null)
         {
             if (payload == null) return;
 
-            while (_activeToasts.Count >= MaxVisibleToasts)
+            while (_activeToasts.Count(t => !t.IsClosing) >= MaxVisibleToasts)
             {
-                DismissToast(_activeToasts[0], notifyRemote: false);
+                var oldest = _activeToasts.FirstOrDefault(t => !t.IsClosing);
+                if (oldest == null) break;
+                DismissToast(oldest, notifyRemote: false);
             }
 
             string? otp = !string.IsNullOrWhiteSpace(payload.OtpCode)
                 ? payload.OtpCode.Trim()
                 : SyncCryptoHelper.ExtractOtpCode(payload.Title, payload.Body);
 
-            Color accent = ParseAccentColor(payload.AccentHex);
+            var (normalizedAppName, normalizedAccent, _) = WindowsNotificationService.NormalizeAppInfo(payload.AppPackage, payload.AppName);
+            Color accent = ParseAccentColor(!string.IsNullOrWhiteSpace(payload.AccentHex) ? payload.AccentHex : normalizedAccent);
             double durationMs = (!string.IsNullOrEmpty(otp) || !string.IsNullOrEmpty(localFilePath)) ? 8000.0 : 4800.0;
 
             var slideTransform = new TranslateTransform(64, 0);
@@ -140,6 +145,21 @@ namespace Niobe.Windows
 
             var headerLeft = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             BitmapSource? iconBmp = DecodeBase64Bitmap(payload.AppIconBase64);
+            if (iconBmp == null && !string.IsNullOrWhiteSpace(iconFilePath) && File.Exists(iconFilePath))
+            {
+                try
+                {
+                    var bmp = new BitmapImage();
+                    bmp.BeginInit();
+                    bmp.CacheOption = BitmapCacheOption.OnLoad;
+                    bmp.DecodePixelWidth = 48;
+                    bmp.UriSource = new Uri(iconFilePath, UriKind.Absolute);
+                    bmp.EndInit();
+                    bmp.Freeze();
+                    iconBmp = bmp;
+                }
+                catch { }
+            }
             if (iconBmp != null)
             {
                 headerLeft.Children.Add(new Border
@@ -179,7 +199,7 @@ namespace Niobe.Windows
                 });
             }
 
-            string appLabel = string.IsNullOrWhiteSpace(payload.AppName) ? "Уведомление" : payload.AppName;
+            string appLabel = string.IsNullOrWhiteSpace(normalizedAppName) ? "Уведомление" : normalizedAppName;
             headerLeft.Children.Add(new TextBlock
             {
                 Text = appLabel,
@@ -432,6 +452,19 @@ namespace Niobe.Windows
             contentRoot.Children.Add(progressTrack);
 
             card.Child = contentRoot;
+
+            if (onCardClick != null)
+            {
+                card.Cursor = Cursors.Hand;
+                card.MouseLeftButtonDown += (s, e) =>
+                {
+                    if (replyRow != null && replyRow.Visibility == Visibility.Visible) return;
+                    e.Handled = true;
+                    try { onCardClick(); } catch { }
+                    var entry = _activeToasts.FirstOrDefault(t => ReferenceEquals(t.Card, card));
+                    if (entry != null) DismissToast(entry, notifyRemote: false);
+                };
+            }
 
             EnqueueToastCard(
                 card,
@@ -724,7 +757,7 @@ namespace Niobe.Windows
                 OnDismissed = onDismissed
             };
 
-            toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(200);
+            toastEntry.Timer.Interval = TimeSpan.FromMilliseconds(50);
             toastEntry.Timer.Tick += (s, e) =>
             {
                 if (toastEntry.IsClosing)
@@ -751,6 +784,7 @@ namespace Niobe.Windows
                 {
                     if (toastEntry.RemainingMs <= 16)
                     {
+                        toastEntry.RemainingMs = 0;
                         DismissToast(toastEntry, notifyRemote: false);
                         return;
                     }
@@ -758,9 +792,10 @@ namespace Niobe.Windows
                     return;
                 }
 
-                double elapsed = (DateTime.UtcNow - toastEntry.RunStartedUtc).TotalMilliseconds;
+                double elapsed = toastEntry.RunStopwatch.Elapsed.TotalMilliseconds;
                 if (elapsed >= toastEntry.RemainingMs)
                 {
+                    toastEntry.RemainingMs = 0;
                     DismissToast(toastEntry, notifyRemote: false);
                 }
             };
@@ -836,14 +871,18 @@ namespace Niobe.Windows
             }
         }
 
-        private static void StartProgressAnimation(ToastEntry entry)
+        private void StartProgressAnimation(ToastEntry entry)
         {
             if (entry.IsClosing) return;
+            int gen = ++entry.AnimationGeneration;
             if (entry.RemainingMs <= 16)
             {
+                entry.RemainingMs = 0;
                 entry.IsTimerRunning = false;
+                entry.RunStopwatch.Reset();
                 entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
                 entry.ProgressScale.ScaleX = 0.0;
+                DismissToast(entry, notifyRemote: false);
                 return;
             }
 
@@ -855,7 +894,23 @@ namespace Niobe.Windows
             {
                 FillBehavior = FillBehavior.HoldEnd
             };
-            entry.RunStartedUtc = DateTime.UtcNow;
+            anim.Completed += (s, e) =>
+            {
+                if (entry.IsClosing || !entry.IsTimerRunning || entry.AnimationGeneration != gen) return;
+                bool replyOpen = entry.ReplyRow != null && entry.ReplyRow.Visibility == Visibility.Visible;
+                if (replyOpen || IsCursorInsideCard(entry.Card))
+                {
+                    entry.RemainingMs = 0;
+                    entry.IsTimerRunning = false;
+                    entry.RunStopwatch.Reset();
+                    entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+                    entry.ProgressScale.ScaleX = 0.0;
+                    return;
+                }
+                entry.RemainingMs = 0;
+                DismissToast(entry, notifyRemote: false);
+            };
+            entry.RunStopwatch.Restart();
             entry.IsTimerRunning = true;
             entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
         }
@@ -863,11 +918,18 @@ namespace Niobe.Windows
         private static void PauseProgressAnimation(ToastEntry entry)
         {
             if (!entry.IsTimerRunning) return;
-            double elapsed = (DateTime.UtcNow - entry.RunStartedUtc).TotalMilliseconds;
-            entry.RemainingMs = Math.Max(0, entry.RemainingMs - Math.Max(0, elapsed));
+            entry.AnimationGeneration++;
+            double elapsed = entry.RunStopwatch.Elapsed.TotalMilliseconds;
+            entry.RunStopwatch.Stop();
+
+            double visualScale = Math.Clamp(entry.ProgressScale.ScaleX, 0.0, 1.0);
+            double timeScale = entry.TotalMs > 0
+                ? Math.Clamp((entry.RemainingMs - Math.Max(0, elapsed)) / entry.TotalMs, 0.0, 1.0)
+                : 0.0;
+            double currentScale = Math.Min(visualScale, timeScale);
+            entry.RemainingMs = currentScale * entry.TotalMs;
             entry.IsTimerRunning = false;
 
-            double currentScale = entry.TotalMs > 0 ? Math.Clamp(entry.RemainingMs / entry.TotalMs, 0.0, 1.0) : 0.0;
             entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             entry.ProgressScale.ScaleX = currentScale;
         }
@@ -886,9 +948,13 @@ namespace Niobe.Windows
         {
             if (entry.IsClosing) return;
             entry.IsClosing = true;
+            entry.AnimationGeneration++;
             entry.IsTimerRunning = false;
+            entry.RunStopwatch.Stop();
             entry.Timer.Stop();
+            double frozenScale = entry.RemainingMs <= 0 ? 0.0 : Math.Clamp(entry.ProgressScale.ScaleX, 0.0, 1.0);
             entry.ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            entry.ProgressScale.ScaleX = frozenScale;
 
             try { entry.OnDismissed?.Invoke(); } catch { }
 
@@ -922,12 +988,12 @@ namespace Niobe.Windows
                 }
             }
 
-            var outDur = TimeSpan.FromMilliseconds(180);
+            var outDur = TimeSpan.FromMilliseconds(110);
             var fade = new DoubleAnimation(entry.Card.Opacity, 0.0, outDur) { EasingFunction = SlideEase };
-            var slide = new DoubleAnimation(0.0, 48.0, outDur) { EasingFunction = SlideEase };
+            var slide = new DoubleAnimation(entry.SlideTransform.X, 40.0, outDur) { EasingFunction = SlideEase };
             fade.Completed += (s, e) => CompleteClose();
 
-            var failsafe = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+            var failsafe = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(170) };
             failsafe.Tick += (s, e) => CompleteClose();
             entry.CloseFailsafeTimer = failsafe;
             failsafe.Start();
@@ -1067,9 +1133,10 @@ namespace Niobe.Windows
             public TranslateTransform SlideTransform { get; init; } = null!;
             public ScaleTransform ProgressScale { get; init; } = null!;
             public Grid? ReplyRow { get; init; }
-            public DispatcherTimer Timer { get; } = new();
+            public DispatcherTimer Timer { get; } = new(DispatcherPriority.Normal);
             public DispatcherTimer? CloseFailsafeTimer { get; set; }
-            public DateTime RunStartedUtc { get; set; }
+            public Stopwatch RunStopwatch { get; } = new();
+            public int AnimationGeneration { get; set; }
             public bool IsTimerRunning { get; set; }
             public double RemainingMs { get; set; }
             public double TotalMs { get; init; }

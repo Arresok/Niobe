@@ -14,6 +14,7 @@ using Niobe.Helpers;
 using Niobe.Native;
 using Niobe.Services;
 using Niobe.Sync.Protocol;
+using Niobe.Windows;
 using QRCoder;
 
 namespace Niobe
@@ -21,6 +22,20 @@ namespace Niobe
     public partial class MainWindow
     {
         #region Settings & Customization
+
+        private const int SETTINGS_CAT_APPEARANCE = 0;
+        private const int SETTINGS_CAT_PILL = 1;
+        private const int SETTINGS_CAT_CONSTRUCTOR = 2;
+        private const int SETTINGS_CAT_WEATHER = 3;
+        private const int SETTINGS_CAT_TIMER = 4;
+        private const int SETTINGS_CAT_CAPTURE = 5;
+        private const int SETTINGS_CAT_NOTIFS = 6;
+        private const int SETTINGS_CAT_VPN = 7;
+        private const int SETTINGS_CAT_SYNC = 8;
+        private const int SETTINGS_CAT_SYSTEM = 9;
+
+        private SettingsWindow? _settingsWindow;
+        private StackPanel? SettingsContentContainer => _settingsWindow?.ContentContainerPanel;
 
         private Action? _refreshBlockPreviewVisuals;
         private bool _syncingLayoutSliders;
@@ -240,10 +255,13 @@ namespace Niobe
                 TimerCardBorder.Background = cardBgBrush;
                 TimerCardBorder.BorderBrush = cardBorderBrush;
             }
-            if (SettingsModalBorder != null)
+            if (_settingsWindow != null)
             {
-                SettingsModalBorder.Background = theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : UiBrushes.Get(theme.IsLight ? theme.PillBg : Color.FromRgb(17, 17, 21));
-                SettingsModalBorder.BorderBrush = theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : cardBorderBrush;
+                _settingsWindow.ApplyWindowTheme(
+                    theme,
+                    theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : null,
+                    theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : null,
+                    cardBorderBrush);
             }
             if (SourcesMixerModalBorder != null)
             {
@@ -255,9 +273,9 @@ namespace Niobe
                 WaveVisualizerBorder.Background = theme.IsLight || theme.IsLiquidGlass ? UiBrushes.Get(theme.InnerBg) : UiBrushes.Get(20, 20, 20);
                 WaveVisualizerBorder.BorderBrush = theme.IsLight || theme.IsLiquidGlass ? cardBorderBrush : UiBrushes.Get(34, 34, 34);
             }
-            if (ControlsThemeSubtitle != null)
+            if (_activeTabIndex == 3)
             {
-                ControlsThemeSubtitle.Text = theme.DisplayName;
+                RenderControlsTabUI();
             }
 
             var accentTextBrush = UiBrushes.Get(readableAccent);
@@ -278,6 +296,14 @@ namespace Niobe
             HighlightTabButton(TabShelfBtn, _activeTabIndex == 2);
             HighlightTabButton(TabControlsBtn, _activeTabIndex == 3);
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, _activeTabIndex == 4);
+            if (TabWeatherBtn != null) HighlightTabButton(TabWeatherBtn, _activeTabIndex == 5);
+            if (TabToolsBtn != null) HighlightTabButton(TabToolsBtn, _activeTabIndex == 6);
+            RefreshToolsTabTheme();
+            ConfigureWeatherRefreshTimer();
+            if (_lastWeatherSnapshot != null && WeatherTabView != null)
+            {
+                RenderWeatherUI();
+            }
 
             ApplyRootTopOffset();
             bool isWinBar = IsIphoneBarActive && !_isExpanded;
@@ -301,6 +327,7 @@ namespace Niobe
             _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
             _discordCallService.SetEnabled(_settings.ShowDiscordCallIsland);
             _winNotifService.SetEnabled(_settings.ShowWindowsNotificationsInIsland);
+            _winNotifService.SetSuppressDefaultWindowsToasts(_settings.SuppressDefaultWindowsToasts);
             RenderTimerPresets();
             UpdateTimerTabUI();
             UpdateDiscordUI();
@@ -327,6 +354,7 @@ namespace Niobe
 
             ApplyWindowAndPanelDimensions();
             ApplyMainLayoutToUI();
+            ApplyMainFooterClockStyle(theme, readableAccent);
             UpdateCompactIndicator(force: true);
 
             _isFullscreenMode = CheckIsForegroundFullscreen();
@@ -349,8 +377,6 @@ namespace Niobe
 
         private void OpenSettingsDialog(int category = 0)
         {
-            if (SettingsOverlay == null) return;
-
             if (SourcesMixerOverlay != null && SourcesMixerOverlay.Visibility == Visibility.Visible)
             {
                 SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
@@ -358,59 +384,70 @@ namespace Niobe
                 SourcesMixerOverlay.Opacity = 0.0;
             }
 
-            _activeSettingsCategory = Math.Clamp(category, 0, 7);
+            _activeSettingsCategory = Math.Clamp(category, 0, 9);
+
+            if (_settingsWindow != null && _settingsWindow.IsLoaded)
+            {
+                UpdateSettingsNavVisuals();
+                RenderSettingsCategory(_activeSettingsCategory);
+                _settingsWindow.ContentScroll.ScrollToTop();
+                _settingsWindow.Show();
+                _settingsWindow.Activate();
+                return;
+            }
+
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+            var cardBorderBrush = theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : UiBrushes.Get(theme.CardBorder);
+
+            var win = new SettingsWindow();
+            win.SetVersionText(_appVersionLabel);
+            win.CategorySelected += cat =>
+            {
+                _activeSettingsCategory = Math.Clamp(cat, 0, 9);
+                UpdateSettingsNavVisuals();
+                RenderSettingsCategory(_activeSettingsCategory);
+                win.ContentScroll.ScrollToTop();
+            };
+            win.ResetRequested += ResetAllSettingsToDefaults;
+            win.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_settingsWindow, win))
+                    _settingsWindow = null;
+                _refreshBlockPreviewVisuals = null;
+                _syncLiveDot = null;
+                _syncLiveStatusText = null;
+                _syncLiveUrlText = null;
+                _syncLiveDevicesPanel = null;
+                if (!_isPinned && _isExpanded && !PillBorder.IsMouseOver)
+                {
+                    _collapseDebounceTimer.Stop();
+                    _collapseDebounceTimer.Start();
+                }
+            };
+
+            _settingsWindow = win;
+            win.ApplyWindowTheme(
+                theme,
+                theme.IsLiquidGlass ? CreateLiquidGlassPillBrush(theme) : null,
+                theme.IsLiquidGlass ? CreateLiquidGlassBorderBrush() : null,
+                cardBorderBrush);
             UpdateSettingsNavVisuals();
             RenderSettingsCategory(_activeSettingsCategory);
-
-            Win32.SetActivatable(_hWnd, true);
-            SettingsOverlay.Visibility = Visibility.Visible;
-            var fadeIn = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(180))
-            {
-                EasingFunction = FluidEaseOut
-            };
-            SettingsOverlay.BeginAnimation(OpacityProperty, fadeIn);
-        }
-
-        private void CloseSettingsDialog_Click(object sender, RoutedEventArgs e)
-        {
-            CloseSettingsDialog();
-        }
-
-        private void CloseSettingsDialog_Click(object sender, MouseButtonEventArgs e)
-        {
-            CloseSettingsDialog();
-            e.Handled = true;
+            win.CenterOnMonitor(_settings.MonitorIndex);
+            win.Show();
+            win.Activate();
         }
 
         private void CloseSettingsDialog()
         {
-            Win32.SetActivatable(_hWnd, false);
-            if (SettingsOverlay == null || SettingsOverlay.Visibility != Visibility.Visible) return;
-            var fadeOut = new DoubleAnimation(SettingsOverlay.Opacity, 0.0, TimeSpan.FromMilliseconds(150))
+            if (_settingsWindow != null && _settingsWindow.IsLoaded)
             {
-                EasingFunction = FluidEaseIn
-            };
-            fadeOut.Completed += (s, e) =>
-            {
-                SettingsOverlay.Visibility = Visibility.Collapsed;
-                Win32.SetActivatable(_hWnd, false);
-            };
-            SettingsOverlay.BeginAnimation(OpacityProperty, fadeOut);
-        }
-
-        private void SettingsCategory_Click(object sender, RoutedEventArgs e)
-        {
-            if (sender is Button btn && btn.Tag != null && int.TryParse(btn.Tag.ToString(), out int cat))
-            {
-                _activeSettingsCategory = Math.Clamp(cat, 0, 7);
-                UpdateSettingsNavVisuals();
-                RenderSettingsCategory(_activeSettingsCategory);
+                _settingsWindow.Close();
             }
         }
 
-        private void SettingsReset_Click(object sender, MouseButtonEventArgs e)
+        private void ResetAllSettingsToDefaults()
         {
-            e.Handled = true;
             _suppressSyncUnloadPersist = true;
             try
             {
@@ -434,19 +471,8 @@ namespace Niobe
 
         private void UpdateSettingsNavVisuals()
         {
-            var navBtns = new[] { SettingsCatBtn0, SettingsCatBtn1, SettingsCatBtn2, SettingsCatBtn3, SettingsCatBtn4, SettingsCatBtn5, SettingsCatBtn6, SettingsCatBtn7 };
             var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            var activeBg = UiBrushes.Get(theme.NavActiveBg);
-            var activeBorder = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)130 : (byte)150, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
-
-            for (int i = 0; i < navBtns.Length; i++)
-            {
-                var btn = navBtns[i];
-                if (btn == null) continue;
-                bool active = i == _activeSettingsCategory;
-                btn.Background = active ? activeBg : Brushes.Transparent;
-                btn.BorderBrush = active ? activeBorder : Brushes.Transparent;
-            }
+            _settingsWindow?.UpdateNavVisuals(_activeSettingsCategory, theme, _userAccentColor);
         }
 
         private void RenderSettingsCategory(int category)
@@ -461,19 +487,31 @@ namespace Niobe
 
             switch (category)
             {
-                case 0:
+                case SETTINGS_CAT_APPEARANCE: // 0: Внешний вид
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ТЕМА ОФОРМЛЕНИЯ"));
                     SettingsContentContainer.Children.Add(CreateThemePresetGrid());
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("АКЦЕНТНЫЙ ЦВЕТ"));
                     SettingsContentContainer.Children.Add(CreateAccentSwatchGrid());
 
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОФОРМЛЕНИЕ ПЛЕЕРА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОФОРМЛЕНИЕ ПЛЕЕРА И ВОЛНЫ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
                         "Градиент плеера от обложки",
                         "Окрашивать фон и рамку плеера в цвета обложки (выкл. — чистый стиль темы)",
                         _settings.AdaptivePlayerGlow,
                         val => { _settings.AdaptivePlayerGlow = val; _settingsService.Save(); ApplySettingsToUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Стиль аудио-волны",
+                        "Цветовая схема анимации полосок",
+                        new[]
+                        {
+                            ("Радуга", "Rainbow"),
+                            ("Обложка", "Cover"),
+                            ("Акцент", "Accent"),
+                            ("Выкл", "Off")
+                        },
+                        _settings.WaveStyle,
+                        val => { _settings.WaveStyle = val; _waveStaticApplied = false; _settingsService.Save(); }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ГЕОМЕТРИЯ И ПРОЗРАЧНОСТЬ"));
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
@@ -522,7 +560,7 @@ namespace Niobe
                         }));
                     break;
 
-                case 1:
+                case SETTINGS_CAT_PILL: // 1: Пилюля и поведение
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЭЛЕМЕНТЫ КОМПАКТНОЙ ПИЛЮЛИ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
                         "Показывать часы", "Отображение системного времени слева",
@@ -552,7 +590,6 @@ namespace Niobe
                         },
                         _settings.CompactIndicatorMode,
                         val => { _settings.CompactIndicatorMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
-
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Отступ от верхнего края",
                         "Смещение компактной пилюли сверху экрана",
@@ -565,28 +602,6 @@ namespace Niobe
                             ApplySettingsToUI();
                         }));
 
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("АУДИО-ВОЛНА И ПОДСВЕТКА"));
-                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Стиль волны",
-                        "Цветовая схема анимации полосок",
-                        new[]
-                        {
-                            ("Радуга", "Rainbow"),
-                            ("Обложка", "Cover"),
-                            ("Акцент", "Accent"),
-                            ("Выкл", "Off")
-                        },
-                        _settings.WaveStyle,
-                        val => { _settings.WaveStyle = val; _waveStaticApplied = false; _settingsService.Save(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Градиент плеера от обложки",
-                        "Окрашивать фон и рамку плеера в цвета обложки (выкл. — чистый стиль темы)",
-                        _settings.AdaptivePlayerGlow,
-                        val => { _settings.AdaptivePlayerGlow = val; _settingsService.Save(); ApplySettingsToUI(); }));
-                    break;
-
-                case 2:
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РАСКРЫТИЕ И АВТОСКРЫТИЕ"));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
                         "Способ раскрытия",
@@ -598,7 +613,6 @@ namespace Niobe
                         },
                         _settings.ExpandTrigger,
                         val => { _settings.ExpandTrigger = val; _settingsService.Save(); }));
-
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Задержка сворачивания",
                         "Пауза после ухода курсора (если панель не закреплена)",
@@ -610,7 +624,6 @@ namespace Niobe
                             _settingsService.Save();
                             ApplySettingsToUI();
                         }));
-
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
                         "Таймер временного скрытия",
                         "Длительность скрытия при нажатии кнопки с часами",
@@ -625,13 +638,12 @@ namespace Niobe
                         _settings.HideTimerSeconds,
                         val => { _settings.HideTimerSeconds = val; _settingsService.Save(); ApplySettingsToUI(); }));
 
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РЕЖИМ ОТОБРАЖЕНИЯ И ОКНА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("РЕЖИМ ПОЛОСКИ И ПОЛНОЭКРАННЫЕ ПРИЛОЖЕНИЯ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
                         "Пилюля только на рабочем столе",
                         "При открытых окнах сворачивать в чёрную полоску как на iPhone (Ctrl+Shift+I открывает полную панель)",
                         _settings.DesktopOnlyPillMode,
                         val => { _settings.DesktopOnlyPillMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
-
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
                         "Ширина полоски",
                         "Ширина чёрной полоски при открытых окнах и в полноэкранном режиме",
@@ -643,8 +655,6 @@ namespace Niobe
                             _settingsService.Save();
                             ApplySettingsToUI();
                         }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЛНОЭКРАННЫЕ ПРИЛОЖЕНИЯ"));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
                         "Вид в полноэкранном режиме",
                         "Поведение при играх или видео на весь экран",
@@ -658,8 +668,8 @@ namespace Niobe
                         val => { _settings.FullscreenMode = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     break;
 
-                case 3:
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МОДУЛИ ГЛАВНОЙ ПАНЕЛИ"));
+                case SETTINGS_CAT_CONSTRUCTOR: // 2: Конструктор главной
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ВИДИМОСТЬ БЛОКОВ НА ГЛАВНОЙ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
                         "Блок HAPP VPN", "Переключатель VPN и быстрый выбор страны",
                         _settings.ShowHappVpn,
@@ -668,184 +678,41 @@ namespace Niobe
                         "Быстрые действия", "Плитки скриншотов, записи экрана, QR и распознавания текста",
                         _settings.ShowQuickTiles,
                         val => { _settings.ShowQuickTiles = val; _settingsService.Save(); ApplySettingsToUI(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Тост при смене трека", "Краткое расширение пилюли с названием нового трека",
-                        _settings.ShowTrackToasts,
-                        val => { _settings.ShowTrackToasts = val; _settingsService.Save(); }));
 
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЖИВЫЕ АКТИВНОСТИ И УВЕДОМЛЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЧАСЫ НА ГЛАВНОЙ"));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Уведомления Windows в острове",
-                        "Перехват локальных уведомлений ПК (Telegram, Discord, браузер и др.) в пилюлю",
-                        _settings.ShowWindowsNotificationsInIsland,
-                        val =>
-                        {
-                            _settings.ShowWindowsNotificationsInIsland = val;
-                            _settingsService.Save();
-                            _winNotifService.SetEnabled(val);
-                        }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Не показывать в полноэкранном режиме",
-                        "Не выводить баннеры уведомлений внутри острова поверх игр и полноэкранного видео",
-                        _settings.SuppressIslandNotifsInFullscreen,
-                        val => { _settings.SuppressIslandNotifsInFullscreen = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Звонки Discord в пилюле",
-                        "Живой индикатор голосового канала с длительностью и кнопкой мута микрофона",
-                        _settings.ShowDiscordCallIsland,
-                        val =>
-                        {
-                            _settings.ShowDiscordCallIsland = val;
-                            _settingsService.Save();
-                            _discordCallService.SetEnabled(val);
-                            UpdateDiscordUI();
-                            RefreshCompactActivityUI(animateWidth: false);
-                        }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Звук окончания таймера",
-                        "Проигрывать звуковой сигнал при завершении таймера или сессии Помодоро",
-                        _settings.TimerSoundEnabled,
-                        val => { _settings.TimerSoundEnabled = val; _settingsService.Save(); UpdateTimerTabUI(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БУФЕР ОБМЕНА"));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Перехват Win+V", "Открывать встроенный буфер Niobe вместо системного",
-                        _settings.InterceptWinV,
-                        val => { _settings.InterceptWinV = val; _settingsService.Save(); }));
+                        "Показывать часы внизу", "Компактные часы по центру нижней панели на главной вкладке",
+                        _settings.ShowMainClock,
+                        val => { _settings.ShowMainClock = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Лимит истории",
-                        "Максимум хранимых элементов буфера",
-                        new[]
-                        {
-                            ("10", 10),
-                            ("20", 20),
-                            ("30", 30),
-                            ("50", 50)
-                        },
-                        _settings.ClipboardHistoryLimit,
-                        val =>
-                        {
-                            _settings.ClipboardHistoryLimit = val;
-                            _settingsService.Save();
-                            _clipboardService.SetMaxEntries(val);
-                        }));
+                        "Формат времени", "24-часовой или 12-часовой формат",
+                        new[] { ("24 часа", true), ("12 часов", false) },
+                        _settings.MainClock24Hour,
+                        val => { _settings.MainClock24Hour = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Предпросмотр по ПКМ", "Просмотр фото и длинного текста при зажатии правой кнопки мыши",
-                        _settings.ClipboardRmbPreview,
-                        val =>
-                        {
-                            _settings.ClipboardRmbPreview = val;
-                            _settingsService.Save();
-                            _clipboardDirty = true;
-                        }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СИСТЕМА И ЭКРАН"));
+                        "Секунды", "Отображать секунды рядом с минутами",
+                        _settings.MainClockShowSeconds,
+                        val => { _settings.MainClockShowSeconds = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Автозапуск с Windows", "Запускать Niobe автоматически при входе в систему",
-                        _settings.LaunchAtStartup,
-                        val => { _settingsService.ApplyStartupRegistry(val); _settingsService.Save(); }));
-
-                    var monitors = Win32.GetMonitors();
-                    var monitorChoices = new List<(string Label, int Value)> { ("Основной", 0) };
-                    for (int i = 0; i < monitors.Count; i++)
-                    {
-                        monitorChoices.Add(($"Экран {monitors[i].Index}", monitors[i].Index));
-                    }
+                        "Дата и день недели", "Показывать дату рядом со временем (например, «Сб, 19 дек»)",
+                        _settings.MainClockShowDate,
+                        val => { _settings.MainClockShowDate = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Монитор отображения",
-                        "На каком дисплее закреплять Niobe",
-                        monitorChoices.ToArray(),
-                        _settings.MonitorIndex,
-                        val => { _settings.MonitorIndex = val; _settingsService.Save(); ApplySettingsToUI(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОБНОВЛЕНИЯ NIOBE"));
-                    SettingsContentContainer.Children.Add(CreateUpdateSettingsCard());
-                    break;
-
-                case 4: // Захват и запись
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПУТИ СОХРАНЕНИЯ"));
-                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
-                        "Папка скриншотов",
-                        NiobeSettingsService.GetEffectiveScreenshotsFolder(_settings),
-                        path => { _settings.ScreenshotsFolder = path; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
-                        "Папка записей видео",
-                        NiobeSettingsService.GetEffectiveRecordingsFolder(_settings),
-                        path => { _settings.RecordingsFolder = path; _settingsService.Save(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СКРИНШОТЫ"));
-                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Инструмент захвата",
-                        "Встроенный быстрый оверлей Niobe или системные Ножницы",
-                        new[]
-                        {
-                            ("Niobe", "Niobe"),
-                            ("Ножницы", "Windows")
-                        },
-                        _settings.CaptureProvider,
-                        val => { _settings.CaptureProvider = val; _settingsService.Save(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЗАПИСЬ ЭКРАНА (FFMPEG GPU)"));
-                    SettingsContentContainer.Children.Add(CreateFfmpegStatusRow());
-                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Режим плитки «Запись»",
-                        "Что делать при нажатии на плитку записи экрана",
-                        new[]
-                        {
-                            ("Область", "Region"),
-                            ("Весь экран", "FullScreen")
-                        },
-                        _settings.RecordDefaultMode,
-                        val => { _settings.RecordDefaultMode = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Частота кадров (FPS)",
-                        "Плавность записываемого видео",
-                        new[]
-                        {
-                            ("30 FPS", 30),
-                            ("60 FPS", 60)
-                        },
-                        _settings.RecordFps,
-                        val => { _settings.RecordFps = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
-                        "Качество видео",
-                        "Баланс чёткости и размера файла MP4",
-                        new[]
-                        {
-                            ("Высокое", "High"),
-                            ("Среднее", "Medium"),
-                            ("Сжатое", "Compact")
-                        },
-                        _settings.RecordQuality,
-                        val => { _settings.RecordQuality = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Показывать курсор", "Записывать указатель мыши на видео",
-                        _settings.RecordShowCursor,
-                        val => { _settings.RecordShowCursor = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Системный звук (WASAPI)", "Захватывать аудио рабочего стола в итоговый MP4",
-                        _settings.RecordSystemAudio,
-                        val => { _settings.RecordSystemAudio = val; _settingsService.Save(); }));
-
-                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МИКРОФОН ДЛЯ ЗАПИСИ"));
-                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
-                        "Записывать микрофон", "Накладывать голос с микрофона на видеозапись",
-                        _settings.RecordMicrophone,
-                        val => { _settings.RecordMicrophone = val; _settingsService.Save(); }));
-                    SettingsContentContainer.Children.Add(CreateMicDeviceSelectorRow());
+                        "Стиль часов", "Оформление часов на главной",
+                        new[] { ("В рамке", "Pill"), ("Обычный", "Plain"), ("Акцентный", "Accent") },
+                        _settings.MainClockStyle,
+                        val => { _settings.MainClockStyle = val; _settingsService.Save(); ApplySettingsToUI(); }));
                     SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
-                        "Усиление микрофона",
-                        "Громкость голоса на итоговой записи (50% – 200%)",
-                        50, 200, Math.Round(_settings.RecordMicGain * 100.0),
-                        v => $"{Math.Round(v)}%",
+                        "Размер шрифта часов", "Размер текста часов (10 – 15 px)",
+                        10, 15, _settings.MainClockFontSize,
+                        v => $"{v:0.#} px",
                         v =>
                         {
-                            _settings.RecordMicGain = Math.Round(v) / 100.0;
+                            _settings.MainClockFontSize = Math.Round(v * 2.0) / 2.0;
                             _settingsService.Save();
+                            ApplySettingsToUI();
                         }));
-                    break;
 
-                case 5: // Конструктор плиток и блоков
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПОЗИЦИОНИРОВАНИЕ И ПРОПОРЦИИ БЛОКОВ (ПЕРЕТАЩИТЕ БЛОК ИЛИ ГРАНИЦУ)"));
                     SettingsContentContainer.Children.Add(CreateBlockLayoutBuilderCard(
                         out var updateColSlider, out var updateLeftSlider, out var updateRightSlider));
@@ -940,7 +807,274 @@ namespace Niobe
                     SettingsContentContainer.Children.Add(CreateQuickTileBuilderGrid());
                     break;
 
-                case 6: // HAPP VPN
+                case SETTINGS_CAT_WEATHER: // 3: Погода
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МЕСТОПОЛОЖЕНИЕ (OPEN-METEO)"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Автоопределение города по IP",
+                        "Определять ваш город автоматически без API-ключей",
+                        _settings.WeatherAutoLocation,
+                        val =>
+                        {
+                            _settings.WeatherAutoLocation = val;
+                            _settingsService.Save();
+                            _cachedIpLocation = null;
+                            _ = RefreshWeatherAsync(force: true);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateWeatherCitySearchCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЕДИНИЦЫ И ОБНОВЛЕНИЕ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Единицы температуры",
+                        "Шкала отображения температуры в прогнозе",
+                        new[]
+                        {
+                            ("Цельсий (°C)", "C"),
+                            ("Фаренгейт (°F)", "F")
+                        },
+                        _settings.WeatherTempUnit,
+                        val => { _settings.WeatherTempUnit = val; _settingsService.Save(); RenderWeatherUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Единицы скорости ветра",
+                        "Формат отображения скорости ветра",
+                        new[]
+                        {
+                            ("м/с", "ms"),
+                            ("км/ч", "kmh")
+                        },
+                        _settings.WeatherWindUnit,
+                        val => { _settings.WeatherWindUnit = val; _settingsService.Save(); RenderWeatherUI(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Автообновление прогноза",
+                        "Как часто загружать свежие данные погоды",
+                        new[]
+                        {
+                            ("15 мин", 15),
+                            ("30 мин", 30),
+                            ("60 мин", 60)
+                        },
+                        _settings.WeatherRefreshMinutes,
+                        val => { _settings.WeatherRefreshMinutes = val; _settingsService.Save(); ConfigureWeatherRefreshTimer(); }));
+                    break;
+
+                case SETTINGS_CAT_TIMER: // 4: Таймер и звуки
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЗВУКОВОЙ СИГНАЛ ТАЙМЕРА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Звук окончания таймера",
+                        "Проигрывать мелодичный сигнал при завершении таймера или Помодоро",
+                        _settings.TimerSoundEnabled,
+                        val => { _settings.TimerSoundEnabled = val; _settingsService.Save(); UpdateTimerTabUI(); }));
+                    SettingsContentContainer.Children.Add(CreateTimerSoundControlsCard());
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ДЛИТЕЛЬНОСТЬ ПО УМОЛЧАНИЮ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Таймер по умолчанию",
+                        "Начальное значение при открытии вкладки таймера",
+                        1, 120, Math.Clamp(_settings.TimerDefaultMinutes, 1, 120),
+                        v => $"{Math.Round(v):0} мин",
+                        v =>
+                        {
+                            _settings.TimerDefaultMinutes = (int)Math.Round(v);
+                            _settingsService.Save();
+                            _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
+                            UpdateTimerTabUI();
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Помодоро: фокус",
+                        "Длительность рабочей сессии Помодоро",
+                        5, 90, Math.Clamp(_settings.PomodoroFocusMinutes, 5, 90),
+                        v => $"{Math.Round(v):0} мин",
+                        v =>
+                        {
+                            _settings.PomodoroFocusMinutes = (int)Math.Round(v);
+                            _settingsService.Save();
+                            _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
+                            UpdateTimerTabUI();
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Помодоро: перерыв",
+                        "Длительность отдыха между фокус-сессиями",
+                        1, 30, Math.Clamp(_settings.PomodoroBreakMinutes, 1, 30),
+                        v => $"{Math.Round(v):0} мин",
+                        v =>
+                        {
+                            _settings.PomodoroBreakMinutes = (int)Math.Round(v);
+                            _settingsService.Save();
+                            _timerService.Configure(_settings.TimerDefaultMinutes, _settings.PomodoroFocusMinutes, _settings.PomodoroBreakMinutes);
+                            UpdateTimerTabUI();
+                        }));
+                    break;
+
+                case SETTINGS_CAT_CAPTURE: // 5: Захват и буфер
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ПУТИ СОХРАНЕНИЯ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
+                        "Папка скриншотов",
+                        NiobeSettingsService.GetEffectiveScreenshotsFolder(_settings),
+                        path => { _settings.ScreenshotsFolder = path; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsFolderRow(
+                        "Папка записей видео",
+                        NiobeSettingsService.GetEffectiveRecordingsFolder(_settings),
+                        path => { _settings.RecordingsFolder = path; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СКРИНШОТЫ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Инструмент захвата",
+                        "Встроенный быстрый оверлей Niobe или системные Ножницы",
+                        new[]
+                        {
+                            ("Niobe", "Niobe"),
+                            ("Ножницы", "Windows")
+                        },
+                        _settings.CaptureProvider,
+                        val => { _settings.CaptureProvider = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("БУФЕР ОБМЕНА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Перехват Win+V", "Открывать встроенный буфер Niobe вместо системного",
+                        _settings.InterceptWinV,
+                        val => { _settings.InterceptWinV = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Лимит истории",
+                        "Максимум хранимых элементов буфера",
+                        new[]
+                        {
+                            ("10", 10),
+                            ("20", 20),
+                            ("30", 30),
+                            ("50", 50)
+                        },
+                        _settings.ClipboardHistoryLimit,
+                        val =>
+                        {
+                            _settings.ClipboardHistoryLimit = val;
+                            _settingsService.Save();
+                            _clipboardService.SetMaxEntries(val);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Предпросмотр по ПКМ", "Просмотр фото и длинного текста при зажатии правой кнопки мыши",
+                        _settings.ClipboardRmbPreview,
+                        val =>
+                        {
+                            _settings.ClipboardRmbPreview = val;
+                            _settingsService.Save();
+                            _clipboardDirty = true;
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЗАПИСЬ ЭКРАНА (FFMPEG GPU)"));
+                    SettingsContentContainer.Children.Add(CreateFfmpegStatusRow());
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Режим плитки «Запись»",
+                        "Что делать при нажатии на плитку записи экрана",
+                        new[]
+                        {
+                            ("Область", "Region"),
+                            ("Весь экран", "FullScreen")
+                        },
+                        _settings.RecordDefaultMode,
+                        val => { _settings.RecordDefaultMode = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Частота кадров (FPS)",
+                        "Плавность записываемого видео",
+                        new[]
+                        {
+                            ("30 FPS", 30),
+                            ("60 FPS", 60)
+                        },
+                        _settings.RecordFps,
+                        val => { _settings.RecordFps = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Качество видео",
+                        "Баланс чёткости и размера файла MP4",
+                        new[]
+                        {
+                            ("Высокое", "High"),
+                            ("Среднее", "Medium"),
+                            ("Сжатое", "Compact")
+                        },
+                        _settings.RecordQuality,
+                        val => { _settings.RecordQuality = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Показывать курсор", "Записывать указатель мыши на видео",
+                        _settings.RecordShowCursor,
+                        val => { _settings.RecordShowCursor = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Системный звук (WASAPI)", "Захватывать аудио рабочего стола в итоговый MP4",
+                        _settings.RecordSystemAudio,
+                        val => { _settings.RecordSystemAudio = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("МИКРОФОН ДЛЯ ЗАПИСИ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Записывать микрофон", "Накладывать голос с микрофона на видеозапись",
+                        _settings.RecordMicrophone,
+                        val => { _settings.RecordMicrophone = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateMicDeviceSelectorRow());
+                    SettingsContentContainer.Children.Add(CreateSettingsSliderRow(
+                        "Усиление микрофона",
+                        "Громкость голоса на итоговой записи (50% – 200%)",
+                        50, 200, Math.Round(_settings.RecordMicGain * 100.0),
+                        v => $"{Math.Round(v)}%",
+                        v =>
+                        {
+                            _settings.RecordMicGain = Math.Round(v) / 100.0;
+                            _settingsService.Save();
+                        }));
+                    break;
+
+                case SETTINGS_CAT_NOTIFS: // 6: Уведомления и Discord
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЖИВЫЕ АКТИВНОСТИ И МЕДИА"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Тост при смене трека", "Краткое расширение пилюли с названием нового трека",
+                        _settings.ShowTrackToasts,
+                        val => { _settings.ShowTrackToasts = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Звонки Discord в пилюле",
+                        "Живой индикатор голосового канала с длительностью и кнопкой мута микрофона",
+                        _settings.ShowDiscordCallIsland,
+                        val =>
+                        {
+                            _settings.ShowDiscordCallIsland = val;
+                            _settingsService.Save();
+                            _discordCallService.SetEnabled(val);
+                            UpdateDiscordUI();
+                            RefreshCompactActivityUI(animateWidth: false);
+                        }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("УВЕДОМЛЕНИЯ (СПРАВА СВЕРХУ)"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Перехват уведомлений Windows",
+                        "Все уведомления ПК, телефона и таймера выводятся в единый стек справа сверху",
+                        _settings.ShowWindowsNotificationsInIsland,
+                        val =>
+                        {
+                            _settings.ShowWindowsNotificationsInIsland = val;
+                            _settingsService.Save();
+                            _winNotifService.SetEnabled(val);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Скрывать стандартные уведомления Windows",
+                        "Включает тихий режим Windows, чтобы не было двойных баннеров и звуков — при закрытии Niobe всё возвращается",
+                        _settings.SuppressDefaultWindowsToasts,
+                        val =>
+                        {
+                            _settings.SuppressDefaultWindowsToasts = val;
+                            _settingsService.Save();
+                            _winNotifService.SetSuppressDefaultWindowsToasts(val);
+                        }));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Не показывать в полноэкранном режиме",
+                        "Не выводить уведомления поверх игр и полноэкранного видео",
+                        _settings.SuppressIslandNotifsInFullscreen,
+                        val => { _settings.SuppressIslandNotifsInFullscreen = val; _settingsService.Save(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ЗВУК УВЕДОМЛЕНИЙ"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Звук уведомлений",
+                        "Проигрывать выбранную мелодию при новых уведомлениях",
+                        _settings.NotificationSoundEnabled,
+                        val => { _settings.NotificationSoundEnabled = val; _settingsService.Save(); }));
+                    SettingsContentContainer.Children.Add(CreateNotificationSoundControlsCard());
+                    break;
+
+                case SETTINGS_CAT_VPN: // 7: HAPP VPN
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОФОРМЛЕНИЕ VPN"));
                     SettingsContentContainer.Children.Add(CreateSettingsDropdownRow(
                         "Цвет интерфейса VPN",
@@ -968,7 +1102,7 @@ namespace Niobe
                     SettingsContentContainer.Children.Add(CreateHappServersEditorCard());
                     break;
 
-                case 7: // Синхронизация
+                case SETTINGS_CAT_SYNC: // 8: Синхронизация
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СТАТУС СИНХРОНИЗАЦИИ"));
                     SettingsContentContainer.Children.Add(CreateSyncStatusCard());
 
@@ -981,7 +1115,7 @@ namespace Niobe
                             _settings.SyncEnabled = val;
                             _settingsService.Save();
                             ApplySyncSettingsAndReconnect();
-                            RenderSettingsCategory(7);
+                            RenderSettingsCategory(SETTINGS_CAT_SYNC);
                         }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
@@ -998,7 +1132,7 @@ namespace Niobe
                             _settings.SyncMode = val;
                             _settingsService.Save();
                             ApplySyncSettingsAndReconnect();
-                            RenderSettingsCategory(7);
+                            RenderSettingsCategory(SETTINGS_CAT_SYNC);
                         }));
 
                     SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СЕРВЕР И ПОДКЛЮЧЕНИЕ"));
@@ -1050,18 +1184,572 @@ namespace Niobe
                             _settings.IphoneAncsEnabled = val;
                             _settingsService.Save();
                             ApplyIphoneAncsSettings();
-                            RenderSettingsCategory(7);
+                            RenderSettingsCategory(SETTINGS_CAT_SYNC);
                         }));
                     SettingsContentContainer.Children.Add(CreateIphoneAncsCard());
                     break;
+
+                case SETTINGS_CAT_SYSTEM: // 9: Система и обновления
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("СИСТЕМА И ЭКРАН"));
+                    SettingsContentContainer.Children.Add(CreateSettingsToggleRow(
+                        "Автозапуск с Windows", "Запускать Niobe автоматически при входе в систему",
+                        _settings.LaunchAtStartup,
+                        val => { _settingsService.ApplyStartupRegistry(val); _settingsService.Save(); }));
+
+                    var monitors = Win32.GetMonitors();
+                    var monitorChoices = new List<(string Label, int Value)> { ("Основной", 0) };
+                    for (int i = 0; i < monitors.Count; i++)
+                    {
+                        monitorChoices.Add(($"Экран {monitors[i].Index}", monitors[i].Index));
+                    }
+                    SettingsContentContainer.Children.Add(CreateSettingsChipSelectorRow(
+                        "Монитор отображения",
+                        "На каком дисплее закреплять Niobe",
+                        monitorChoices.ToArray(),
+                        _settings.MonitorIndex,
+                        val => { _settings.MonitorIndex = val; _settingsService.Save(); ApplySettingsToUI(); }));
+
+                    SettingsContentContainer.Children.Add(CreateSettingsSectionHeader("ОБНОВЛЕНИЯ NIOBE"));
+                    SettingsContentContainer.Children.Add(CreateUpdateSettingsCard());
+                    break;
             }
+        }
+
+        private UIElement CreateWeatherCitySearchCard()
+        {
+            var card = CreateSettingsCardContainer();
+            card.Padding = new Thickness(12, 10, 12, 10);
+            card.Margin = new Thickness(0, 0, 0, 8);
+
+            var root = new StackPanel();
+            var currentLabel = new TextBlock
+            {
+                Text = !string.IsNullOrWhiteSpace(_settings.WeatherCityName)
+                    ? $"Выбранный город: {_settings.WeatherCityName}"
+                    : "Город не задан вручную (используется автоопределение)",
+                FontSize = 11,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 0, 0, 8)
+            };
+            currentLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            root.Children.Add(currentLabel);
+
+            var searchRow = new Grid();
+            searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            searchRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var inputBox = new TextBox
+            {
+                BorderThickness = new Thickness(1),
+                FontSize = 11.5,
+                Padding = new Thickness(9, 5, 9, 5),
+                Text = _settings.WeatherCityName
+            };
+            inputBox.SetResourceReference(Control.BackgroundProperty, "ThemeInputBg");
+            inputBox.SetResourceReference(Control.BorderBrushProperty, "ThemeInputBorder");
+            inputBox.SetResourceReference(Control.ForegroundProperty, "ThemeTextPrimary");
+            inputBox.SetResourceReference(TextBox.CaretBrushProperty, "ThemeTextPrimary");
+            Grid.SetColumn(inputBox, 0);
+            searchRow.Children.Add(inputBox);
+
+            var findBtn = CreateActionChipButton(
+                "Найти",
+                _userAccentColor,
+                Color.FromArgb(40, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                Color.FromArgb(125, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                "Поиск города через Open-Meteo");
+            findBtn.Margin = new Thickness(8, 0, 0, 0);
+            Grid.SetColumn(findBtn, 1);
+            searchRow.Children.Add(findBtn);
+
+            var refreshNowBtn = CreateActionChipButton(
+                "Обновить",
+                Color.FromRgb(244, 244, 248),
+                Color.FromRgb(26, 26, 32),
+                Color.FromRgb(42, 42, 52),
+                "Обновить прогноз сейчас");
+            refreshNowBtn.Margin = new Thickness(6, 0, 0, 0);
+            Grid.SetColumn(refreshNowBtn, 2);
+            searchRow.Children.Add(refreshNowBtn);
+
+            root.Children.Add(searchRow);
+
+            var resultsPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+            root.Children.Add(resultsPanel);
+
+            async System.Threading.Tasks.Task DoSearch()
+            {
+                string q = inputBox.Text.Trim();
+                resultsPanel.Children.Clear();
+                if (q.Length < 2)
+                {
+                    var minTb = new TextBlock
+                    {
+                        Text = "Введите минимум 2 символа названия города.",
+                        FontSize = 10
+                    };
+                    minTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+                    resultsPanel.Children.Add(minTb);
+                    return;
+                }
+
+                var searchingTb = new TextBlock
+                {
+                    Text = "Поиск...",
+                    FontSize = 10
+                };
+                searchingTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+                resultsPanel.Children.Add(searchingTb);
+
+                try
+                {
+                    var matches = await _weatherService.SearchCitiesAsync(q);
+                    resultsPanel.Children.Clear();
+                    if (matches.Count == 0)
+                    {
+                        var emptyTb = new TextBlock
+                        {
+                            Text = "Города не найдены.",
+                            FontSize = 10
+                        };
+                        emptyTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+                        resultsPanel.Children.Add(emptyTb);
+                        return;
+                    }
+
+                    foreach (var city in matches)
+                    {
+                        var capturedCity = city;
+                        var itemLabel = new TextBlock
+                        {
+                            Text = capturedCity.DisplayLabel,
+                            FontSize = 11
+                        };
+                        itemLabel.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+                        var itemBorder = new Border
+                        {
+                            BorderThickness = new Thickness(1),
+                            CornerRadius = new CornerRadius(8),
+                            Padding = new Thickness(9, 5, 9, 5),
+                            Margin = new Thickness(0, 0, 0, 4),
+                            Cursor = Cursors.Hand,
+                            Child = itemLabel
+                        };
+                        itemBorder.SetResourceReference(Border.BackgroundProperty, "ThemeInputBg");
+                        itemBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeInputBorder");
+                        itemBorder.MouseLeftButtonDown += (s, e) =>
+                        {
+                            e.Handled = true;
+                            _settings.WeatherAutoLocation = false;
+                            _settings.WeatherCityName = capturedCity.Name;
+                            _settings.WeatherLatitude = capturedCity.Latitude;
+                            _settings.WeatherLongitude = capturedCity.Longitude;
+                            _settingsService.Save();
+                            currentLabel.Text = $"Выбранный город: {capturedCity.Name}";
+                            resultsPanel.Children.Clear();
+                            RenderSettingsCategory(SETTINGS_CAT_WEATHER);
+                            _ = RefreshWeatherAsync(force: true);
+                        };
+                        resultsPanel.Children.Add(itemBorder);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    resultsPanel.Children.Clear();
+                    resultsPanel.Children.Add(new TextBlock
+                    {
+                        Text = $"Ошибка поиска: {ex.Message}",
+                        FontSize = 10,
+                        Foreground = UiBrushes.Get(255, 102, 102)
+                    });
+                }
+            }
+
+            findBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; _ = DoSearch(); };
+            inputBox.KeyDown += (s, e) => { if (e.Key == Key.Enter) { e.Handled = true; _ = DoSearch(); } };
+            refreshNowBtn.MouseLeftButtonDown += (s, e) => { e.Handled = true; _ = RefreshWeatherAsync(force: true); };
+
+            card.Child = root;
+            return card;
+        }
+
+        private UIElement CreateNotificationSoundControlsCard()
+        {
+            var stack = new StackPanel();
+            string activeKey = NotificationSoundService.NormalizePresetKey(_settings.NotificationSoundPreset);
+
+            var pickerCard = CreateSettingsCardContainer();
+            pickerCard.Padding = new Thickness(12, 10, 12, 10);
+            var pickerRoot = new StackPanel();
+
+            var titleTb = new TextBlock
+            {
+                Text = "Мелодия уведомления",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold
+            };
+            titleTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            pickerRoot.Children.Add(titleTb);
+
+            var subTb = new TextBlock
+            {
+                Text = "Нажмите на любой звук, чтобы сразу послушать и выбрать (системный звук Windows — первый)",
+                FontSize = 9.5,
+                Margin = new Thickness(0, 1, 0, 8)
+            };
+            subTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            pickerRoot.Children.Add(subTb);
+
+            var soundGrid = new System.Windows.Controls.Primitives.UniformGrid
+            {
+                Columns = 3,
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+
+            var tiles = new List<(Border Tile, System.Windows.Shapes.Ellipse Dot, TextBlock Label, string Key)>();
+            var selBg = UiBrushes.Get(Color.FromArgb(44, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+            var selBorder = UiBrushes.Get(_userAccentColor);
+            var selDot = UiBrushes.Get(_userAccentColor);
+
+            void ApplyTileVisual(Border tile, System.Windows.Shapes.Ellipse dot, TextBlock lbl, bool isSelected)
+            {
+                if (isSelected)
+                {
+                    tile.Background = selBg;
+                    tile.BorderBrush = selBorder;
+                    dot.Fill = selDot;
+                    lbl.FontWeight = FontWeights.SemiBold;
+                }
+                else
+                {
+                    tile.SetResourceReference(Border.BackgroundProperty, "ThemeInputBg");
+                    tile.SetResourceReference(Border.BorderBrushProperty, "ThemeInputBorder");
+                    dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "ThemeTextMuted");
+                    lbl.FontWeight = FontWeights.Normal;
+                }
+            }
+
+            foreach (var preset in NotificationSoundService.Presets)
+            {
+                string capturedKey = preset.Key;
+                bool isSel = string.Equals(activeKey, capturedKey, StringComparison.OrdinalIgnoreCase);
+
+                var dot = new System.Windows.Shapes.Ellipse
+                {
+                    Width = 6,
+                    Height = 6,
+                    Margin = new Thickness(0, 0, 7, 0),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var lbl = new TextBlock
+                {
+                    Text = preset.Label,
+                    FontSize = 10.5,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                lbl.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+
+                var inner = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                inner.Children.Add(dot);
+                inner.Children.Add(lbl);
+
+                var tile = new Border
+                {
+                    Height = 30,
+                    CornerRadius = new CornerRadius(8),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(9, 0, 9, 0),
+                    Margin = new Thickness(0, 0, 5, 5),
+                    Cursor = Cursors.Hand,
+                    Child = inner
+                };
+                ApplyTileVisual(tile, dot, lbl, isSel);
+
+                tile.MouseLeftButtonDown += (s, e) =>
+                {
+                    e.Handled = true;
+                    activeKey = capturedKey;
+                    _settings.NotificationSoundPreset = capturedKey;
+                    _settingsService.Save();
+                    foreach (var t in tiles)
+                    {
+                        ApplyTileVisual(t.Tile, t.Dot, t.Label, string.Equals(t.Key, capturedKey, StringComparison.OrdinalIgnoreCase));
+                    }
+                    NotificationSoundService.PlayPreview(capturedKey, _settings.NotificationSoundVolume, _settings.NotificationCustomSoundPath);
+                };
+
+                tiles.Add((tile, dot, lbl, capturedKey));
+                soundGrid.Children.Add(tile);
+            }
+
+            pickerRoot.Children.Add(soundGrid);
+            pickerCard.Child = pickerRoot;
+            stack.Children.Add(pickerCard);
+
+            stack.Children.Add(CreateSettingsSliderRow(
+                "Громкость уведомлений",
+                "Уровень громкости звука уведомлений (10% – 100%)",
+                10, 100, Math.Round(Math.Clamp(_settings.NotificationSoundVolume, 0.1, 1.0) * 100.0),
+                v => $"{Math.Round(v):0}%",
+                v =>
+                {
+                    _settings.NotificationSoundVolume = Math.Round(v) / 100.0;
+                    _settingsService.Save();
+                }));
+
+            var actionRow = CreateSettingsCardContainer();
+            actionRow.Margin = new Thickness(0, 0, 0, 8);
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string customName = !string.IsNullOrWhiteSpace(_settings.NotificationCustomSoundPath) && File.Exists(_settings.NotificationCustomSoundPath)
+                ? Path.GetFileName(_settings.NotificationCustomSoundPath)
+                : "Файл MP3/WAV не выбран";
+            var pathInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var soundTitleTb = new TextBlock
+            {
+                Text = "Свой файл и тест",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold
+            };
+            soundTitleTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            pathInfo.Children.Add(soundTitleTb);
+            var customFileText = new TextBlock
+            {
+                Text = customName,
+                FontSize = 9.5,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            customFileText.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            pathInfo.Children.Add(customFileText);
+            Grid.SetColumn(pathInfo, 0);
+            grid.Children.Add(pathInfo);
+
+            var pickBtn = CreateActionChipButton(
+                "Выбрать файл",
+                Color.FromRgb(244, 244, 248),
+                Color.FromRgb(26, 26, 32),
+                Color.FromRgb(42, 42, 52),
+                "Выбрать свой файл .mp3 или .wav");
+            pickBtn.Margin = new Thickness(8, 0, 0, 0);
+            pickBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                var dlg = new OpenFileDialog
+                {
+                    Title = "Выберите звук уведомления (MP3 / WAV)",
+                    Filter = "Аудио (*.mp3;*.wav)|*.mp3;*.wav|Все файлы (*.*)|*.*",
+                    Multiselect = false
+                };
+                if ((_settingsWindow != null && _settingsWindow.IsLoaded ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog()) == true)
+                {
+                    _settings.NotificationCustomSoundPath = dlg.FileName;
+                    _settings.NotificationSoundPreset = "Custom";
+                    _settingsService.Save();
+                    customFileText.Text = Path.GetFileName(dlg.FileName);
+                    RenderSettingsCategory(SETTINGS_CAT_NOTIFS);
+                    NotificationSoundService.PlayPreview("Custom", _settings.NotificationSoundVolume, dlg.FileName);
+                }
+            };
+            Grid.SetColumn(pickBtn, 1);
+            grid.Children.Add(pickBtn);
+
+            var testBtn = CreateActionChipButton(
+                "Прослушать",
+                _userAccentColor,
+                Color.FromArgb(40, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                Color.FromArgb(125, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                "Проиграть выбранный звук уведомления");
+            testBtn.Margin = new Thickness(6, 0, 0, 0);
+            testBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                NotificationSoundService.PlayPreview(_settings.NotificationSoundPreset, _settings.NotificationSoundVolume, _settings.NotificationCustomSoundPath);
+            };
+            Grid.SetColumn(testBtn, 2);
+            grid.Children.Add(testBtn);
+
+            actionRow.Child = grid;
+            stack.Children.Add(actionRow);
+            return stack;
+        }
+
+        private UIElement CreateTimerSoundControlsCard()
+        {
+            var stack = new StackPanel();
+            var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
+
+            stack.Children.Add(CreateSettingsChipSelectorRow(
+                "Мелодия сигнала",
+                "Выберите пресет или свой WAV-файл",
+                TimerSoundService.Presets,
+                _settings.TimerSoundPreset,
+                val =>
+                {
+                    _settings.TimerSoundPreset = val;
+                    _settingsService.Save();
+                    TimerSoundService.PlayPreview(val, _settings.TimerSoundVolume, 1, _settings.TimerCustomSoundPath);
+                }));
+
+            stack.Children.Add(CreateSettingsSliderRow(
+                "Громкость сигнала",
+                "Уровень громкости звонка таймера (10% – 100%)",
+                10, 100, Math.Round(Math.Clamp(_settings.TimerSoundVolume, 0.1, 1.0) * 100.0),
+                v => $"{Math.Round(v):0}%",
+                v =>
+                {
+                    _settings.TimerSoundVolume = Math.Round(v) / 100.0;
+                    _settingsService.Save();
+                }));
+
+            stack.Children.Add(CreateSettingsChipSelectorRow(
+                "Повторы сигнала",
+                "Сколько раз проиграть мелодию по окончании таймера",
+                new[]
+                {
+                    ("1×", 1),
+                    ("2×", 2),
+                    ("3×", 3)
+                },
+                Math.Clamp(_settings.TimerSoundRepeat, 1, 3),
+                val => { _settings.TimerSoundRepeat = val; _settingsService.Save(); }));
+
+            var actionRow = CreateSettingsCardContainer();
+            actionRow.Margin = new Thickness(0, 0, 0, 8);
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            string customName = !string.IsNullOrWhiteSpace(_settings.TimerCustomSoundPath) && File.Exists(_settings.TimerCustomSoundPath)
+                ? Path.GetFileName(_settings.TimerCustomSoundPath)
+                : "Файл WAV не выбран";
+            var pathInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var soundTitleTb = new TextBlock
+            {
+                Text = "Свой WAV и тест",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold
+            };
+            soundTitleTb.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextPrimary");
+            pathInfo.Children.Add(soundTitleTb);
+            var customFileText = new TextBlock
+            {
+                Text = customName,
+                FontSize = 9.5,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            customFileText.SetResourceReference(TextBlock.ForegroundProperty, "ThemeTextMuted");
+            pathInfo.Children.Add(customFileText);
+            Grid.SetColumn(pathInfo, 0);
+            grid.Children.Add(pathInfo);
+
+            var pickBtn = CreateActionChipButton(
+                "Выбрать WAV",
+                Color.FromRgb(244, 244, 248),
+                Color.FromRgb(26, 26, 32),
+                Color.FromRgb(42, 42, 52),
+                "Выбрать свой файл .wav");
+            pickBtn.Margin = new Thickness(8, 0, 0, 0);
+            pickBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                var dlg = new OpenFileDialog
+                {
+                    Title = "Выберите звуковой файл WAV",
+                    Filter = "Аудио WAV (*.wav)|*.wav",
+                    Multiselect = false
+                };
+                if ((_settingsWindow != null && _settingsWindow.IsLoaded ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog()) == true)
+                {
+                    _settings.TimerCustomSoundPath = dlg.FileName;
+                    _settings.TimerSoundPreset = "Custom";
+                    _settingsService.Save();
+                    customFileText.Text = Path.GetFileName(dlg.FileName);
+                    RenderSettingsCategory(SETTINGS_CAT_TIMER);
+                    TimerSoundService.PlayPreview("Custom", _settings.TimerSoundVolume, 1, dlg.FileName);
+                }
+            };
+            Grid.SetColumn(pickBtn, 1);
+            grid.Children.Add(pickBtn);
+
+            var testBtn = CreateActionChipButton(
+                "Прослушать",
+                _userAccentColor,
+                Color.FromArgb(40, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                Color.FromArgb(125, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B),
+                "Проиграть выбранный сигнал таймера");
+            testBtn.Margin = new Thickness(6, 0, 0, 0);
+            testBtn.MouseLeftButtonDown += (s, e) =>
+            {
+                e.Handled = true;
+                TimerSoundService.PlayPreview(_settings.TimerSoundPreset, _settings.TimerSoundVolume, _settings.TimerSoundRepeat, _settings.TimerCustomSoundPath);
+            };
+            Grid.SetColumn(testBtn, 2);
+            grid.Children.Add(testBtn);
+
+            actionRow.Child = grid;
+            stack.Children.Add(actionRow);
+            return stack;
+        }
+
+        private void ApplyMainFooterClockStyle(ThemePalette theme, Color readableAccent)
+        {
+            _clockTimer.Interval = TimeSpan.FromSeconds((_settings.MainClockShowSeconds || _pcShutdownTargetUtc.HasValue) ? 1 : 2);
+            if (MainFooterClockBorder == null || MainFooterClockTimeText == null || MainFooterClockDateText == null)
+                return;
+
+            MainFooterClockBorder.Visibility = _settings.ShowMainClock ? Visibility.Visible : Visibility.Collapsed;
+            MainFooterClockDateText.Visibility = _settings.MainClockShowDate ? Visibility.Visible : Visibility.Collapsed;
+
+            double fontSize = Math.Clamp(_settings.MainClockFontSize, 10.0, 15.0);
+            MainFooterClockTimeText.FontSize = fontSize;
+            MainFooterClockDateText.FontSize = Math.Max(9.5, fontSize - 1.0);
+
+            string style = string.IsNullOrWhiteSpace(_settings.MainClockStyle) ? "Pill" : _settings.MainClockStyle;
+            if (string.Equals(style, "Plain", StringComparison.OrdinalIgnoreCase))
+            {
+                MainFooterClockBorder.Background = Brushes.Transparent;
+                MainFooterClockBorder.BorderBrush = Brushes.Transparent;
+                MainFooterClockBorder.Padding = new Thickness(4, 0, 4, 0);
+                MainFooterClockTimeText.Foreground = UiBrushes.Get(theme.TextPrimary);
+            }
+            else if (string.Equals(style, "Accent", StringComparison.OrdinalIgnoreCase))
+            {
+                MainFooterClockBorder.Background = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)28 : (byte)36, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+                MainFooterClockBorder.BorderBrush = UiBrushes.Get(Color.FromArgb(theme.IsLight ? (byte)95 : (byte)115, _userAccentColor.R, _userAccentColor.G, _userAccentColor.B));
+                MainFooterClockBorder.Padding = new Thickness(9, 2, 9, 2);
+                MainFooterClockTimeText.Foreground = UiBrushes.Get(readableAccent);
+            }
+            else
+            {
+                MainFooterClockBorder.SetResourceReference(Border.BackgroundProperty, "ThemeInnerBg");
+                MainFooterClockBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeCardBorder");
+                MainFooterClockBorder.Padding = new Thickness(8, 2, 8, 2);
+                MainFooterClockTimeText.Foreground = UiBrushes.Get(theme.TextPrimary);
+            }
+
+            _lastMainClockTime = "";
+            _lastMainClockDate = "";
+            UpdateClock();
         }
 
         private void ApplyWindowAndPanelDimensions()
         {
             double scale = Math.Clamp(_settings.IslandScale, 0.80, 1.30);
-            double targetWinW = Math.Max(780, Math.Ceiling((_settings.ExpandedWidth + 50) * scale) + 30);
-            double targetWinH = Math.Max(460, Math.Ceiling((_settings.ExpandedHeight + 46) * scale) + 30);
+            double panelW = _settings.ExpandedWidth;
+            double panelH = _settings.ExpandedHeight;
+
+            double targetWinW = Math.Max(780, Math.Ceiling((panelW + 50) * scale) + 30);
+            double targetWinH = Math.Max(460, Math.Ceiling((panelH + 46) * scale) + 30);
 
             if (Math.Abs(Width - targetWinW) > 0.5) Width = targetWinW;
             if (Math.Abs(Height - targetWinH) > 0.5) Height = targetWinH;
@@ -1070,14 +1758,8 @@ namespace Niobe
             {
                 PillBorder.BeginAnimation(WidthProperty, null);
                 PillBorder.BeginAnimation(HeightProperty, null);
-                PillBorder.Width = _settings.ExpandedWidth;
-                PillBorder.Height = _settings.ExpandedHeight;
-            }
-
-            if (SettingsModalBorder != null)
-            {
-                SettingsModalBorder.Width = Math.Min(660, _settings.ExpandedWidth - 34);
-                SettingsModalBorder.Height = Math.Min(368, _settings.ExpandedHeight - 24);
+                PillBorder.Width = panelW;
+                PillBorder.Height = panelH;
             }
 
             if (SourcesMixerModalBorder != null)
@@ -1924,7 +2606,7 @@ namespace Niobe
                         (_settings.MainBlockOrder[dst], _settings.MainBlockOrder[src]);
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                     e.Handled = true;
                 }
             };
@@ -1977,7 +2659,7 @@ namespace Niobe
                     onClick();
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                 };
                 controls.Children.Add(b);
             }
@@ -2145,7 +2827,7 @@ namespace Niobe
                         (_settings.QuickTileOrder[idxCaptured], _settings.QuickTileOrder[idxCaptured - 1]);
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                 }));
 
                 actions.Children.Add(MakeMiniBtn("\uE76C", "Переместить вперёд", idxCaptured < _settings.QuickTileOrder.Count - 1, () =>
@@ -2154,7 +2836,7 @@ namespace Niobe
                         (_settings.QuickTileOrder[idxCaptured], _settings.QuickTileOrder[idxCaptured + 1]);
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                 }));
 
                 bool canToggleVis = isHidden || visibleCount > 1;
@@ -2166,7 +2848,7 @@ namespace Niobe
                         _settings.HiddenQuickTiles.Add(idCaptured);
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                 }));
 
                 Grid.SetColumn(actions, 1);
@@ -2271,7 +2953,7 @@ namespace Niobe
                         (_settings.QuickTileOrder[dst], _settings.QuickTileOrder[src]);
                     _settingsService.Save();
                     ApplySettingsToUI();
-                    RenderSettingsCategory(5);
+                    RenderSettingsCategory(SETTINGS_CAT_CONSTRUCTOR);
                     e.Handled = true;
                 }
             };
@@ -2349,7 +3031,7 @@ namespace Niobe
                     {
                         dlg.InitialDirectory = currentFolder;
                     }
-                    if (dlg.ShowDialog() == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
+                    if ((_settingsWindow != null && _settingsWindow.IsLoaded ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog()) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
                     {
                         currentFolder = dlg.FolderName;
                         pathBlock.Text = currentFolder;
@@ -2546,8 +3228,8 @@ namespace Niobe
 
                     if (ok)
                     {
-                        if (_activeSettingsCategory == 4)
-                            RenderSettingsCategory(4);
+                        if (_activeSettingsCategory == SETTINGS_CAT_CAPTURE)
+                            RenderSettingsCategory(SETTINGS_CAT_CAPTURE);
                     }
                     else
                     {
@@ -2630,12 +3312,12 @@ namespace Niobe
                     if (!string.IsNullOrEmpty(resolved) && Directory.Exists(Path.GetDirectoryName(resolved)))
                         dlg.InitialDirectory = Path.GetDirectoryName(resolved);
 
-                    if (dlg.ShowDialog() == true && File.Exists(dlg.FileName))
+                    if ((_settingsWindow != null && _settingsWindow.IsLoaded ? dlg.ShowDialog(_settingsWindow) : dlg.ShowDialog()) == true && File.Exists(dlg.FileName))
                     {
                         _settings.HappExePath = dlg.FileName;
                         _settingsService.Save();
                         HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
-                        RenderSettingsCategory(6);
+                        RenderSettingsCategory(SETTINGS_CAT_VPN);
                     }
                 }
                 catch { }
@@ -2660,7 +3342,7 @@ namespace Niobe
                 _settings.HappExePath = "";
                 _settingsService.Save();
                 HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
-                RenderSettingsCategory(6);
+                RenderSettingsCategory(SETTINGS_CAT_VPN);
             };
             btns.Children.Add(autoBtn);
 
@@ -2774,7 +3456,7 @@ namespace Niobe
                 _settings.HappServers = servers;
                 _settingsService.Save();
                 HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
-                RenderSettingsCategory(6);
+                RenderSettingsCategory(SETTINGS_CAT_VPN);
             };
             btns.Children.Add(importBtn);
 
@@ -2829,7 +3511,7 @@ namespace Niobe
             {
                 _settingsService.Save();
                 HappVpnService.Instance.Configure(_settings.HappExePath, _settings.HappSubscriptionUrl, _settings.HappServers);
-                RenderSettingsCategory(6);
+                RenderSettingsCategory(SETTINGS_CAT_VPN);
             }
 
             if (_settings.HappServers.Count == 0)
@@ -3552,16 +4234,15 @@ namespace Niobe
             triggerBtn.MouseLeftButtonDown += (s, e) =>
             {
                 e.Handled = true;
-                var theme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-                Color accentColor = GetReadableAccent(theme, _userAccentColor);
-                var menu = CreateThemedContextMenu(theme);
+                var darkTheme = NiobeSettingsService.GetThemeColors("OLED", 1.0, 0.25);
+                var menu = CreateThemedContextMenu(darkTheme);
 
                 foreach (var opt in options)
                 {
                     bool isSel = EqualityComparer<T>.Default.Equals(opt.Value, selectedVal);
                     T capturedVal = opt.Value;
                     string capturedLabel = opt.Label;
-                    menu.Items.Add(CreateThemedMenuItem(capturedLabel, isSel, theme, accentColor, () =>
+                    menu.Items.Add(CreateThemedMenuItem(capturedLabel, isSel, darkTheme, _userAccentColor, () =>
                     {
                         selectedVal = capturedVal;
                         valueText.Text = capturedLabel;
@@ -3619,9 +4300,8 @@ namespace Niobe
             var chipsPanel = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             var chipBorders = new List<(Border Border, TextBlock Label, T Value)>();
 
-            var chipTheme = NiobeSettingsService.GetThemeColors(_settings.ThemePreset, _settings.PanelOpacity, _settings.BorderBrightness);
-            Color chipAccent = GetReadableAccent(chipTheme, _userAccentColor);
-            var selBg = UiBrushes.Get(Color.FromArgb(chipTheme.IsLight ? (byte)36 : (byte)52, chipAccent.R, chipAccent.G, chipAccent.B));
+            Color chipAccent = _userAccentColor;
+            var selBg = UiBrushes.Get(Color.FromArgb(46, chipAccent.R, chipAccent.G, chipAccent.B));
             var selBorder = UiBrushes.Get(chipAccent);
 
             void ApplyChipState(Border chipBorder, TextBlock chipLabel, bool isSelected)
@@ -3824,7 +4504,7 @@ namespace Niobe
                         _settings.IphoneAncsEnabled = true;
                         _settingsService.Save();
                         ApplyIphoneAncsSettings();
-                        RenderSettingsCategory(7);
+                        RenderSettingsCategory(SETTINGS_CAT_SYNC);
                     };
                     devicesHost.Children.Add(row);
                 }
@@ -4234,7 +4914,7 @@ namespace Niobe
                 ApplySyncSettingsAndReconnect();
                 if (wasDisabled && _settings.SyncEnabled)
                 {
-                    RenderSettingsCategory(7);
+                    RenderSettingsCategory(SETTINGS_CAT_SYNC);
                 }
                 else
                 {

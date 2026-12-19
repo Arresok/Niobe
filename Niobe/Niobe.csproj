@@ -21,6 +21,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Content Include="Assets\Sounds\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Niobe.Sync.Protocol\Niobe.Sync.Protocol.csproj" />
   </ItemGroup>
 

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using Niobe.Helpers;
@@ -16,6 +17,32 @@ namespace Niobe.Services
         public bool IsMuted { get; set; }
         public AudioSourceInfo SourceInfo { get; set; } = null!;
         public bool IsPinned { get; set; }
+    }
+
+    public sealed record AudioOutputDeviceInfo(
+        string Id,
+        string Name,
+        string FullName,
+        bool IsDefault,
+        string Category);
+
+    [ComImport]
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPolicyConfig
+    {
+        [PreserveSig] int GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr ppFormat);
+        [PreserveSig] int GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr ppFormat);
+        [PreserveSig] int ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName);
+        [PreserveSig] int SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pEndpointFormat, IntPtr MixFormat);
+        [PreserveSig] int GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bDefault, IntPtr pmftDefaultPeriod, IntPtr pmftMinimumPeriod);
+        [PreserveSig] int SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pmftPeriod);
+        [PreserveSig] int GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr pMode);
+        [PreserveSig] int SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, IntPtr mode);
+        [PreserveSig] int GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string pszDeviceName, int bFxStore, IntPtr key, IntPtr pv);
+        [PreserveSig] int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, Role eRole);
+        [PreserveSig] int SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, int bVisible);
     }
 
     public class SystemAudioService : IDisposable
@@ -611,6 +638,94 @@ namespace Niobe.Services
             }
 
             return false;
+        }
+
+        public List<AudioOutputDeviceInfo> GetOutputDevices()
+        {
+            var result = new List<AudioOutputDeviceInfo>();
+            lock (_deviceLock)
+            {
+                if (_disposed || _deviceEnumerator == null) return result;
+                try
+                {
+                    string defaultId = string.Empty;
+                    try
+                    {
+                        using var def = _deviceEnumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+                        defaultId = def?.ID ?? string.Empty;
+                    }
+                    catch { }
+
+                    var endpoints = _deviceEnumerator.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active);
+                    foreach (var ep in endpoints)
+                    {
+                        try
+                        {
+                            string id = ep.ID;
+                            string full = ep.FriendlyName ?? "Аудиоустройство";
+                            string shortName = full;
+                            int paren = full.IndexOf('(');
+                            if (paren > 2) shortName = full.Substring(0, paren).Trim();
+
+                            bool isDef = string.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase);
+                            string cat = ClassifyOutputCategory(full);
+                            result.Add(new AudioOutputDeviceInfo(id, shortName, full, isDef, cat));
+                        }
+                        catch { }
+                        finally
+                        {
+                            try { ep.Dispose(); } catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+
+            result.Sort((a, b) =>
+            {
+                if (a.IsDefault != b.IsDefault) return a.IsDefault ? -1 : 1;
+                return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+            return result;
+        }
+
+        public bool SetDefaultOutputDevice(string deviceId)
+        {
+            if (string.IsNullOrWhiteSpace(deviceId)) return false;
+            try
+            {
+                var clsid = new Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9");
+                var policyType = Type.GetTypeFromCLSID(clsid);
+                if (policyType == null) return false;
+                var obj = Activator.CreateInstance(policyType);
+                if (obj is not IPolicyConfig policy) return false;
+
+                int hr1 = policy.SetDefaultEndpoint(deviceId, Role.Console);
+                policy.SetDefaultEndpoint(deviceId, Role.Multimedia);
+                policy.SetDefaultEndpoint(deviceId, Role.Communications);
+                Marshal.ReleaseComObject(obj);
+
+                RebindPlaybackDevice();
+                return hr1 == 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static string ClassifyOutputCategory(string friendlyName)
+        {
+            string s = (friendlyName ?? "").ToLowerInvariant();
+            if (s.Contains("наушник") || s.Contains("headphone") || s.Contains("headset") ||
+                s.Contains("airpods") || s.Contains("buds") || s.Contains("earphone") || s.Contains("hyperx") || s.Contains("arctis"))
+                return "Headphones";
+            if (s.Contains("hdmi") || s.Contains("displayport") || s.Contains("monitor") ||
+                s.Contains("tv") || s.Contains("nvidia") || s.Contains("amd high def") || s.Contains("lg ") || s.Contains("samsung"))
+                return "Monitor";
+            if (s.Contains("динамик") || s.Contains("speaker") || s.Contains("realtek"))
+                return "Speaker";
+            return "Device";
         }
 
         public void Dispose()

@@ -93,7 +93,7 @@
     <Grid x:Name="RootGrid">
         <!-- 1. Frozen Virtual Desktop Snapshot -->
         <Image x:Name="FrozenScreenImage" Stretch="Fill" SnapsToDevicePixels="True"
-               RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+               RenderOptions.BitmapScalingMode="HighQuality"/>
 
         <!-- 2. User Annotations Layer -->
         <Canvas x:Name="AnnotationCanvas" IsHitTestVisible="False"/>

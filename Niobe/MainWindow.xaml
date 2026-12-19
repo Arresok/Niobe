@@ -373,9 +373,8 @@
                             <Button x:Name="TabClipboardBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE77F;" ToolTip="Буфер обмена (Win+V)" Click="TabClipboard_Click"/>
                             <Button x:Name="TabShelfBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE8B7;" ToolTip="Полка файлов" Click="TabShelf_Click"/>
                             <Button x:Name="TabTimerBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xED5A;" ToolTip="Таймер и Помодоро" Click="TabTimer_Click"/>
-                            <Button Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE8BD;" ToolTip="Ассистент" Click="TabChat_Click"/>
-                            <Button Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE70B;" ToolTip="Заметки" Click="TabNotes_Click"/>
-                            <Button Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE706;" ToolTip="Погода" Click="TabWeather_Click"/>
+                            <Button x:Name="TabToolsBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE8C1;" ToolTip="Переводчик и калькулятор" Click="TabTools_Click"/>
+                            <Button x:Name="TabWeatherBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE706;" ToolTip="Погода" Click="TabWeather_Click"/>
                             <Button x:Name="TabControlsBtn" Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE9E9;" ToolTip="Параметры и управление" Click="TabControls_Click"/>
                         </StackPanel>
 
@@ -1002,6 +1001,33 @@
                                          </Border>
                                      </StackPanel>
 
+                                     <!-- Right-aligned next to Bug Report: Customizable Small Clock -->
+                                     <Border x:Name="MainFooterClockBorder"
+                                             Grid.Column="1"
+                                             HorizontalAlignment="Right"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,6,0"
+                                             CornerRadius="7"
+                                             Padding="8,2"
+                                             BorderThickness="1"
+                                             Background="{DynamicResource ThemeInnerBg}"
+                                             BorderBrush="{DynamicResource ThemeCardBorder}">
+                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                             <TextBlock x:Name="MainFooterClockTimeText"
+                                                        Text="00:00"
+                                                        FontSize="11.5"
+                                                        FontWeight="SemiBold"
+                                                        Foreground="{DynamicResource ThemeTextPrimary}"
+                                                        VerticalAlignment="Center"/>
+                                             <TextBlock x:Name="MainFooterClockDateText"
+                                                        Text=" · Сб, 19 дек"
+                                                        FontSize="10.5"
+                                                        Foreground="{DynamicResource ThemeTextMuted}"
+                                                        Margin="0,0.5,0,0"
+                                                        VerticalAlignment="Center"/>
+                                         </StackPanel>
+                                     </Border>
+
                                      <!-- Right: Bug Report Button -->
                                      <Border x:Name="BugReportButton"
                                              Grid.Column="2"
@@ -1137,46 +1163,176 @@
                             </Border>
                         </Grid>
 
-                        <!-- ================= VIEW 4: CONTROLS TAB ================= -->
+                        <!-- ================= VIEW 4: CONTROLS TAB (Control Center) ================= -->
                         <Grid x:Name="ControlsTabView" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="16" Padding="14,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="204"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
 
-                            <Button Grid.Column="0" Style="{StaticResource ModernTileButtonStyle}" Height="116" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="0,0,6,0" Click="ToggleWifi_Click">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="&#xE701;" FontFamily="{StaticResource FluentIconFont}" Foreground="#4CD964" FontSize="22" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Wi-Fi" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Подключено" Foreground="#4CD964" FontSize="9.5" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
+                                    <!-- Left Rail: 4 Section Selector Cards + Ping & Settings -->
+                                    <Grid Grid.Column="0" Margin="0,0,12,0">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
 
-                            <Button Grid.Column="1" Style="{StaticResource ModernTileButtonStyle}" Height="116" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="2,0,4,0" Click="ToggleBluetooth_Click">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="&#xE702;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="22" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Bluetooth" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Активно" Foreground="#8EA2FF" FontSize="9.5" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
+                                        <!-- Wi-Fi Selector Card -->
+                                        <Border x:Name="ControlsWifiCard" Grid.Row="0" CornerRadius="11" Padding="10,7"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" MouseLeftButtonDown="ControlsSelectWifi_Click">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ControlsWifiIcon" Text="&#xE701;" FontFamily="{StaticResource FluentIconFont}" Foreground="#4CD964" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                        <TextBlock Text="Wi-Fi" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Border x:Name="ControlsWifiToggleTrack" Width="32" Height="18" CornerRadius="9" BorderThickness="1"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand"
+                                                            ToolTip="Включить / выключить Wi-Fi" MouseLeftButtonDown="ControlsWifiToggle_Click">
+                                                        <Border x:Name="ControlsWifiToggleKnob" Width="12" Height="12" CornerRadius="6" Background="#FFFFFF"
+                                                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock x:Name="ControlsWifiStatusText" Text="Проверка..." FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
 
-                            <Button Grid.Column="2" Style="{StaticResource ModernTileButtonStyle}" Height="116" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="4,0,2,0" Click="ToggleTheme_Click">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="&#xE708;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9500" FontSize="22" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Тема" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="ControlsThemeSubtitle" Text="Обсидиан" Foreground="#FF9500" FontSize="9.5" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
+                                        <!-- Bluetooth Selector Card -->
+                                        <Border x:Name="ControlsBtCard" Grid.Row="1" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" MouseLeftButtonDown="ControlsSelectBt_Click">
+                                            <StackPanel>
+                                                <Grid>
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ControlsBtIcon" Text="&#xE702;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                        <TextBlock Text="Bluetooth" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                    <Border x:Name="ControlsBtToggleTrack" Width="32" Height="18" CornerRadius="9" BorderThickness="1"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand"
+                                                            ToolTip="Включить / выключить Bluetooth" MouseLeftButtonDown="ControlsBtToggle_Click">
+                                                        <Border x:Name="ControlsBtToggleKnob" Width="12" Height="12" CornerRadius="6" Background="#FFFFFF"
+                                                                HorizontalAlignment="Right" VerticalAlignment="Center" Margin="2,0,2,0"/>
+                                                    </Border>
+                                                </Grid>
+                                                <TextBlock x:Name="ControlsBtStatusText" Text="Проверка..." FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
 
-                            <Button Grid.Column="3" Style="{StaticResource ModernTileButtonStyle}" Height="116" VerticalAlignment="Center" HorizontalContentAlignment="Center" Margin="6,0,0,0" Click="LockPC_Click">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF453A" FontSize="22" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Блокировка" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" Margin="0,8,0,0" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="Заблокировать" Foreground="#FF453A" FontSize="9.5" Margin="0,2,0,0" HorizontalAlignment="Center"/>
-                                </StackPanel>
-                            </Button>
+                                        <!-- Display Brightness Selector Card -->
+                                        <Border x:Name="ControlsDisplayCard" Grid.Row="2" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" MouseLeftButtonDown="ControlsSelectDisplay_Click">
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="ControlsDisplayIcon" Text="&#xE706;" FontFamily="{StaticResource FluentIconFont}" Foreground="#5AC8FA" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="Экран" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="ControlsDisplayStatusText" Text="Яркость мониторов" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Power & Shutdown Timer Selector Card -->
+                                        <Border x:Name="ControlsPowerCard" Grid.Row="3" CornerRadius="11" Padding="10,7" Margin="0,6,0,0"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" MouseLeftButtonDown="ControlsSelectPower_Click">
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="ControlsPowerIcon" Text="&#xE7E8;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9F0A" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                                                    <TextBlock Text="Питание" Foreground="{DynamicResource ThemeTextPrimary}" FontWeight="Bold" FontSize="11.5" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                                <TextBlock x:Name="ControlsPowerStatusText" Text="Таймер и перезагрузка" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                           Margin="20.5,2,0,0" TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Bottom Footer: Ping Pill + Windows Settings Icon -->
+                                        <StackPanel Grid.Row="4" VerticalAlignment="Bottom">
+                                            <TextBlock x:Name="ControlsNetSummaryText" Text="" FontSize="9.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                       Margin="2,0,2,5" TextTrimming="CharacterEllipsis"/>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border x:Name="ControlsPingBtn" Grid.Column="0" Height="30" CornerRadius="8" Padding="9,0"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" MouseLeftButtonDown="ControlsPing_Click" ToolTip="Нажмите для замера пинга (1.1.1.1)">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Ellipse x:Name="ControlsPingDot" Width="7" Height="7" Fill="#7D7D8C" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="ControlsPingText" Text="Пинг: —" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <Border Grid.Column="1" Width="30" Height="30" CornerRadius="8" Margin="6,0,0,0"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" MouseLeftButtonDown="ControlsOpenSystemSettings_Click"
+                                                        ToolTip="Открыть соответствующий раздел параметров Windows">
+                                                    <TextBlock Text="&#xE713;" FontFamily="{StaticResource FluentIconFont}" FontSize="11.5" Foreground="{DynamicResource ThemeTextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Right Panel: Active Connection View (Wi-Fi or Bluetooth) -->
+                                    <Border Grid.Column="1" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                            CornerRadius="12" Padding="12,10">
+                                        <Grid>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+
+                                            <!-- Detail Header -->
+                                            <Grid Grid.Row="0" Margin="0,0,0,8">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock x:Name="ControlsDetailIcon" Text="&#xE701;" FontFamily="{StaticResource FluentIconFont}" FontSize="14" Foreground="#4CD964" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                    <StackPanel>
+                                                        <TextBlock x:Name="ControlsDetailTitle" Text="Сети Wi-Fi" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
+                                                        <TextBlock x:Name="ControlsDetailSubtitle" Text="Загрузка списка сетей..." FontSize="10" Foreground="{DynamicResource ThemeTextMuted}"/>
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Border x:Name="ControlsScanNearbyBtn" Visibility="Collapsed" Height="25" CornerRadius="7" Padding="9,0" Margin="0,0,6,0"
+                                                            Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1"
+                                                            Cursor="Hand" ToolTip="Найти новые устройства рядом" MouseLeftButtonDown="ControlsBtScanNearby_Click">
+                                                        <TextBlock x:Name="ControlsScanNearbyText" Text="Поиск" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <Border x:Name="ControlsRefreshBtn" Height="25" CornerRadius="7" Padding="9,0"
+                                                            Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1"
+                                                            Cursor="Hand" ToolTip="Обновить" MouseLeftButtonDown="ControlsRefreshActive_Click">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="&#xE72C;" FontFamily="{StaticResource FluentIconFont}" FontSize="9.5" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                            <TextBlock Text="Обновить" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <!-- Status / Error Feedback Banner -->
+                                            <Border x:Name="ControlsDetailBanner" Grid.Row="1" Visibility="Collapsed" CornerRadius="8" BorderThickness="1" Padding="9,5" Margin="0,0,0,8">
+                                                <TextBlock x:Name="ControlsDetailBannerText" Text="" FontSize="10.5" TextWrapping="Wrap"/>
+                                            </Border>
+
+                                            <!-- Scrollable List -->
+                                            <ScrollViewer x:Name="ControlsDetailScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <StackPanel x:Name="ControlsDetailListPanel" Margin="0,0,4,0"/>
+                                            </ScrollViewer>
+                                        </Grid>
+                                    </Border>
+                                </Grid>
+                            </Border>
                         </Grid>
 
                         <!-- ================= VIEW 5: TIMER / POMODORO TAB ================= -->
@@ -1277,6 +1433,471 @@
                                 </Grid>
                             </Border>
                         </Grid>
+
+                        <!-- ================= VIEW 6: WEATHER TAB ================= -->
+                        <Grid x:Name="WeatherTabView" Visibility="Collapsed">
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="16" Padding="12,9">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Header -->
+                                    <Grid Grid.Row="0" Margin="0,0,0,7">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" Margin="0,0,9,0">
+                                                <TextBlock Text="&#xE706;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FFC43D" FontSize="12.5" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock x:Name="WeatherLocationText" Text="Погода" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
+                                                <TextBlock x:Name="WeatherUpdatedText" Text="Open-Meteo" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Обновить погоду"
+                                                    MouseLeftButtonDown="WeatherRefresh_Click">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE72C;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Обновить" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Width="26" Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Cursor="Hand" ToolTip="Настройки погоды"
+                                                    MouseLeftButtonDown="WeatherOpenSettings_Click">
+                                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="11" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Loading / Error Panel -->
+                                    <StackPanel x:Name="WeatherStatusPanel" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center">
+                                        <TextBlock x:Name="WeatherStatusText" Text="Загрузка прогноза погоды..." FontSize="12" Foreground="{DynamicResource ThemeTextMuted}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="360"/>
+                                        <Border x:Name="WeatherRetryBtn" Visibility="Collapsed" Margin="0,10,0,0" Height="28" Padding="14,0" CornerRadius="8"
+                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                Cursor="Hand" HorizontalAlignment="Center" MouseLeftButtonDown="WeatherRefresh_Click">
+                                            <TextBlock Text="Повторить" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                        </Border>
+                                    </StackPanel>
+
+                                    <!-- Weather Content -->
+                                    <Grid x:Name="WeatherContentGrid" Grid.Row="1" Visibility="Collapsed">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="*"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="1.08*"/>
+                                            <ColumnDefinition Width="0.92*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- Top Left: Current Hero + 2x2 Metrics -->
+                                        <Grid Grid.Row="0" Grid.Column="0" Margin="0,0,10,0">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+
+                                            <!-- Hero Current -->
+                                            <Border Grid.Row="0" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="12,7" Margin="0,0,0,7">
+                                                <Grid VerticalAlignment="Center">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="WeatherCurrentIcon" Grid.Column="0" Text="☀" FontFamily="Segoe UI Symbol, Segoe UI" FontSize="28" Foreground="#FFC43D" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                                    <TextBlock x:Name="WeatherCurrentTempText" Grid.Column="1" Text="+18°" FontSize="32" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                                    <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="WeatherConditionText" Text="Ясно" FontSize="13" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis"/>
+                                                        <TextBlock x:Name="WeatherFeelsLikeText" Text="Ощущается как +17°" FontSize="11" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- 2x2 Metrics -->
+                                            <UniformGrid Grid.Row="1" Columns="2" Rows="2" VerticalAlignment="Stretch">
+                                                <Border Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="10" Padding="9,0,9,0" Margin="0,0,4,4">
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="&#xE945;" FontFamily="{StaticResource FluentIconFont}" FontSize="12" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="Ветер" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock x:Name="WeatherWindText" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <Border Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="10" Padding="9,0,9,0" Margin="4,0,0,4">
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="&#xEB42;" FontFamily="{StaticResource FluentIconFont}" FontSize="12" Foreground="#5AC8FA" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="Влажность" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock x:Name="WeatherHumidityText" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <Border Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="10" Padding="9,0,9,0" Margin="0,4,4,0">
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="&#xE9D9;" FontFamily="{StaticResource FluentIconFont}" FontSize="12" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="Давление" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock x:Name="WeatherPressureText" Text="—" FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                                <Border Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="10" Padding="9,0,9,0" Margin="4,4,0,0">
+                                                    <Grid VerticalAlignment="Center">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto"/>
+                                                            <ColumnDefinition Width="*"/>
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="&#xE706;" FontFamily="{StaticResource FluentIconFont}" FontSize="12" Foreground="#FF9F0A" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                            <TextBlock Text="Восход / Закат" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis"/>
+                                                            <TextBlock x:Name="WeatherSunText" Text="—" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis" Margin="0,1,0,0"/>
+                                                        </StackPanel>
+                                                    </Grid>
+                                                </Border>
+                                            </UniformGrid>
+                                        </Grid>
+
+                                        <!-- Top Right: 5-Day Forecast -->
+                                        <Grid Grid.Row="0" Grid.Column="1">
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto"/>
+                                                <RowDefinition Height="*"/>
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Text="ПРОГНОЗ НА 5 ДНЕЙ" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextMuted}" Margin="2,0,0,4"/>
+                                            <UniformGrid x:Name="WeatherDailyPanel" Grid.Row="1" Rows="5" Columns="1" VerticalAlignment="Stretch"/>
+                                        </Grid>
+
+                                        <!-- Bottom Full Width: Scrollable Hourly Forecast -->
+                                        <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Margin="0,7,0,0">
+                                            <Grid Margin="2,0,0,4">
+                                                <TextBlock Text="ПО ЧАСАМ" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextMuted}" VerticalAlignment="Center"/>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Border x:Name="WeatherHourlyLeftBtn" Width="20" Height="18" CornerRadius="6" Margin="0,0,4,0"
+                                                            Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                            Cursor="Hand" ToolTip="Прокрутить влево" MouseLeftButtonDown="WeatherHourlyScrollLeft_Click">
+                                                        <TextBlock Text="&#xE76B;" FontFamily="{StaticResource FluentIconFont}" FontSize="8.5" Foreground="{DynamicResource ThemeTextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <Border x:Name="WeatherHourlyRightBtn" Width="20" Height="18" CornerRadius="6"
+                                                            Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                            Cursor="Hand" ToolTip="Прокрутить вправо" MouseLeftButtonDown="WeatherHourlyScrollRight_Click">
+                                                        <TextBlock Text="&#xE76C;" FontFamily="{StaticResource FluentIconFont}" FontSize="8.5" Foreground="{DynamicResource ThemeTextSecondary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Grid>
+                                            <ScrollViewer x:Name="WeatherHourlyScrollViewer"
+                                                          HorizontalScrollBarVisibility="Hidden"
+                                                          VerticalScrollBarVisibility="Disabled"
+                                                          CanContentScroll="False"
+                                                          PreviewMouseWheel="WeatherHourlyScroll_PreviewMouseWheel"
+                                                          ScrollChanged="WeatherHourlyScroll_ScrollChanged">
+                                                <StackPanel x:Name="WeatherHourlyPanel" Orientation="Horizontal"/>
+                                            </ScrollViewer>
+                                        </StackPanel>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </Grid>
+
+                        <!-- ================= VIEW 7: TRANSLATOR & CALCULATOR TAB ================= -->
+                        <Grid x:Name="ToolsTabView" Visibility="Collapsed">
+                            <Border Background="{DynamicResource ThemeCardBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="16" Padding="12,9">
+                                <Grid>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto"/>
+                                        <RowDefinition Height="*"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Header: Mode Switcher + Actions -->
+                                    <Grid Grid.Row="0" Margin="0,0,0,8">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Width="26" Height="26" CornerRadius="8" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" Margin="0,0,8,0">
+                                                <TextBlock x:Name="ToolsHeaderIcon" Text="&#xE8C1;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeAccentText}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            </Border>
+
+                                            <Border Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="9" Padding="2">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Border x:Name="ToolsModeTranslateBtn" Height="24" Padding="11,0" CornerRadius="7" Cursor="Hand"
+                                                            MouseLeftButtonDown="ToolsModeTranslate_Click">
+                                                        <TextBlock x:Name="ToolsModeTranslateLabel" Text="Переводчик" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                    <Border x:Name="ToolsModeCalcBtn" Height="24" Padding="11,0" CornerRadius="7" Cursor="Hand"
+                                                            MouseLeftButtonDown="ToolsModeCalc_Click">
+                                                        <TextBlock x:Name="ToolsModeCalcLabel" Text="Калькулятор" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
+                                                    </Border>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Translate Header Actions -->
+                                        <StackPanel x:Name="ToolsTranslateHeaderActions" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Вставить из буфера и перевести"
+                                                    MouseLeftButtonDown="ToolsTranslatePaste_Click">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE77F;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeAccentText}" FontSize="10" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="Из буфера" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Cursor="Hand" ToolTip="Очистить"
+                                                    MouseLeftButtonDown="ToolsTranslateClear_Click">
+                                                <TextBlock Text="Очистить" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </StackPanel>
+
+                                        <!-- Calc Header Actions -->
+                                        <StackPanel x:Name="ToolsCalcHeaderActions" Visibility="Collapsed" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                            <Border x:Name="ToolsFxStatusBtn" Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Margin="0,0,6,0" Cursor="Hand" ToolTip="Обновить курсы валют"
+                                                    MouseLeftButtonDown="ToolsFxRefresh_Click">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="&#xE72C;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="9.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                    <TextBlock x:Name="ToolsFxStatusText" Text="Курсы: офлайн" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
+                                                </StackPanel>
+                                            </Border>
+                                            <Border Height="26" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                    CornerRadius="8" Padding="9,0" Cursor="Hand" ToolTip="Очистить поле"
+                                                    MouseLeftButtonDown="ToolsCalcClear_Click">
+                                                <TextBlock Text="Очистить" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextSecondary}" VerticalAlignment="Center"/>
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <!-- Mode 0: Translator -->
+                                    <Grid x:Name="ToolsTranslatePanel" Grid.Row="1" Visibility="Visible">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Language Bar -->
+                                        <Grid Grid.Row="0" Margin="0,0,0,8">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Border x:Name="ToolsSrcLangBtn" Height="28" Padding="10,0" CornerRadius="8"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" MouseLeftButtonDown="ToolsSrcLang_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ToolsSrcLangText" Text="Авто" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="8.5" Foreground="{DynamicResource ThemeTextMuted}" Margin="6,1,0,0" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <Border x:Name="ToolsSwapLangBtn" Width="28" Height="28" CornerRadius="8" Margin="6,0"
+                                                        Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1"
+                                                        Cursor="Hand" ToolTip="Поменять языки местами" MouseLeftButtonDown="ToolsSwapLang_Click">
+                                                    <TextBlock Text="&#xE8AB;" FontFamily="{StaticResource FluentIconFont}" FontSize="11" Foreground="{DynamicResource ThemeAccentText}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+
+                                                <Border x:Name="ToolsDstLangBtn" Height="28" Padding="10,0" CornerRadius="8"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" MouseLeftButtonDown="ToolsDstLang_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ToolsDstLangText" Text="Авто (RU ⇄ EN)" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="&#xE70D;" FontFamily="{StaticResource FluentIconFont}" FontSize="8.5" Foreground="{DynamicResource ThemeTextMuted}" Margin="6,1,0,0" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </StackPanel>
+
+                                            <TextBlock x:Name="ToolsDetectedLangText" Text="" FontSize="10.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+
+                                        <!-- Source & Target Boxes -->
+                                        <Grid Grid.Row="1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <!-- Input Box -->
+                                            <Border Grid.Column="0" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="12" Padding="10,9,10,8">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="*"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <Grid Grid.Row="0">
+                                                        <TextBox x:Name="ToolsTranslateInput"
+                                                                 Background="Transparent" BorderThickness="0"
+                                                                 Foreground="{DynamicResource ThemeTextPrimary}"
+                                                                 CaretBrush="{DynamicResource ThemeTextPrimary}"
+                                                                 FontSize="13" TextWrapping="Wrap" AcceptsReturn="True"
+                                                                 VerticalScrollBarVisibility="Auto"
+                                                                 Padding="0"
+                                                                 TextChanged="ToolsTranslateInput_TextChanged"
+                                                                 PreviewKeyDown="ToolsTranslateInput_PreviewKeyDown"/>
+                                                        <TextBlock x:Name="ToolsTranslatePlaceholder"
+                                                                   Text="Введите или вставьте текст для перевода..."
+                                                                   FontSize="12.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                                   IsHitTestVisible="False" TextWrapping="Wrap" Margin="2,1,0,0"/>
+                                                    </Grid>
+                                                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                                                        <TextBlock x:Name="ToolsTranslateCharCount" Text="0 / 2500" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" VerticalAlignment="Center"/>
+                                                        <Border Height="24" Padding="10,0" CornerRadius="7" HorizontalAlignment="Right"
+                                                                Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1"
+                                                                Cursor="Hand" ToolTip="Перевести (Ctrl+Enter)" MouseLeftButtonDown="ToolsTranslateNow_Click">
+                                                            <TextBlock Text="Перевести" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                        </Border>
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
+
+                                            <!-- Output Box -->
+                                            <Border Grid.Column="2" Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="12" Padding="10,9,10,8">
+                                                <Grid>
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="*"/>
+                                                        <RowDefinition Height="Auto"/>
+                                                    </Grid.RowDefinitions>
+                                                    <Grid Grid.Row="0">
+                                                        <TextBox x:Name="ToolsTranslateOutput"
+                                                                 IsReadOnly="True"
+                                                                 Background="Transparent" BorderThickness="0"
+                                                                 Foreground="{DynamicResource ThemeTextPrimary}"
+                                                                 CaretBrush="{DynamicResource ThemeTextPrimary}"
+                                                                 FontSize="13" TextWrapping="Wrap"
+                                                                 VerticalScrollBarVisibility="Auto"
+                                                                 Padding="0"/>
+                                                        <TextBlock x:Name="ToolsTranslateOutPlaceholder"
+                                                                   Text="Перевод появится здесь автоматически"
+                                                                   FontSize="12.5" Foreground="{DynamicResource ThemeTextMuted}"
+                                                                   IsHitTestVisible="False" TextWrapping="Wrap" Margin="2,1,0,0"/>
+                                                    </Grid>
+                                                    <Grid Grid.Row="1" Margin="0,6,0,0">
+                                                        <TextBlock x:Name="ToolsTranslateStatusText" Text="Без API-ключей" FontSize="10" Foreground="{DynamicResource ThemeTextMuted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,8,0"/>
+                                                        <Border x:Name="ToolsTranslateCopyBtn" Height="24" Padding="10,0" CornerRadius="7" HorizontalAlignment="Right"
+                                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                                Cursor="Hand" ToolTip="Копировать перевод" MouseLeftButtonDown="ToolsTranslateCopy_Click">
+                                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource FluentIconFont}" FontSize="9.5" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                                <TextBlock x:Name="ToolsTranslateCopyLabel" Text="Копировать" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </Grid>
+                                                </Grid>
+                                            </Border>
+                                        </Grid>
+                                    </Grid>
+
+                                    <!-- Mode 1: Smart Calculator & Converter -->
+                                    <Grid x:Name="ToolsCalcPanel" Grid.Row="1" Visibility="Collapsed">
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="*"/>
+                                        </Grid.RowDefinitions>
+
+                                        <!-- Expression Input -->
+                                        <Border Grid.Row="0" Height="40" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="11" Padding="11,0" Margin="0,0,0,8">
+                                            <Grid VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="&#xE8EF;" FontFamily="{StaticResource FluentIconFont}" FontSize="13.5" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,9,0" VerticalAlignment="Center"/>
+                                                <Grid Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBox x:Name="ToolsCalcInput"
+                                                             Background="Transparent" BorderThickness="0"
+                                                             Foreground="{DynamicResource ThemeTextPrimary}"
+                                                             CaretBrush="{DynamicResource ThemeTextPrimary}"
+                                                             FontSize="13.5" FontWeight="SemiBold"
+                                                             VerticalContentAlignment="Center"
+                                                             Padding="0"
+                                                             TextChanged="ToolsCalcInput_TextChanged"
+                                                             PreviewKeyDown="ToolsCalcInput_PreviewKeyDown"/>
+                                                    <TextBlock x:Name="ToolsCalcPlaceholder"
+                                                               Text="Например: (250 + 18%) * 4 · 150$ в руб · 100 км/ч в м/с · 25°C в F"
+                                                               FontSize="12" Foreground="{DynamicResource ThemeTextMuted}"
+                                                               IsHitTestVisible="False" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Grid>
+                                                <Border Grid.Column="2" Width="22" Height="22" CornerRadius="6" Cursor="Hand" Margin="6,0,0,0"
+                                                        Background="Transparent" ToolTip="Очистить" MouseLeftButtonDown="ToolsCalcClear_Click">
+                                                    <TextBlock Text="&#xE711;" FontFamily="{StaticResource FluentIconFont}" FontSize="9" Foreground="{DynamicResource ThemeTextMuted}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Hero Result Card -->
+                                        <Border x:Name="ToolsCalcHeroCard" Grid.Row="1" Background="{DynamicResource ThemeTileBg}" BorderBrush="{DynamicResource ThemeTileBorder}" BorderThickness="1" CornerRadius="12" Padding="13,10" Margin="0,0,0,8">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="Auto"/>
+                                                </Grid.ColumnDefinitions>
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock x:Name="ToolsCalcResultText" Text="—" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                        <Border x:Name="ToolsCalcTagBadge" Visibility="Collapsed" CornerRadius="6" Padding="6,2" Margin="9,0,0,0" VerticalAlignment="Center"
+                                                                Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1">
+                                                            <TextBlock x:Name="ToolsCalcTagText" Text="" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource ThemeAccentText}"/>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <TextBlock x:Name="ToolsCalcSubtitleText" Text="Поддерживает формулы, проценты, валюты, единицы, пропорции и HEX/BIN" FontSize="10.5" Foreground="{DynamicResource ThemeTextMuted}" TextTrimming="CharacterEllipsis" Margin="0,2,0,0"/>
+                                                </StackPanel>
+                                                <Border x:Name="ToolsCalcCopyBtn" Grid.Column="1" Height="28" Padding="11,0" CornerRadius="8" VerticalAlignment="Center" Margin="10,0,0,0"
+                                                        Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
+                                                        Cursor="Hand" ToolTip="Копировать результат (Enter)" MouseLeftButtonDown="ToolsCalcCopy_Click">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource FluentIconFont}" FontSize="10" Foreground="{DynamicResource ThemeAccentText}" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                                        <TextBlock x:Name="ToolsCalcCopyLabel" Text="Копировать" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </Border>
+
+                                        <!-- Bottom Split: History/Examples + Quick Conversions -->
+                                        <Grid Grid.Row="2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="1.04*"/>
+                                                <ColumnDefinition Width="8"/>
+                                                <ColumnDefinition Width="0.96*"/>
+                                            </Grid.ColumnDefinitions>
+
+                                            <Grid Grid.Column="0">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="ИСТОРИЯ И ПРИМЕРЫ" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextMuted}" Margin="2,0,0,5"/>
+                                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                    <StackPanel x:Name="ToolsCalcHistoryPanel" Margin="0,0,2,0"/>
+                                                </ScrollViewer>
+                                            </Grid>
+
+                                            <Grid Grid.Column="2">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto"/>
+                                                    <RowDefinition Height="*"/>
+                                                </Grid.RowDefinitions>
+                                                <TextBlock Grid.Row="0" Text="БЫСТРЫЕ КОНВЕРТАЦИИ" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextMuted}" Margin="2,0,0,5"/>
+                                                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                    <StackPanel x:Name="ToolsCalcSecondaryPanel" Margin="0,0,2,0"/>
+                                                </ScrollViewer>
+                                            </Grid>
+                                        </Grid>
+                                    </Grid>
+                                </Grid>
+                            </Border>
+                        </Grid>
                     </Grid>
                 </Grid>
 
@@ -1316,132 +1937,6 @@
                             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,2,0,0">
                                 <StackPanel x:Name="SourcesSessionListContainer" Margin="0,0,6,0"/>
                             </ScrollViewer>
-                        </Grid>
-                    </Border>
-                </Grid>
-
-                <!-- ================= 4. SETTINGS & CUSTOMIZATION OVERLAY ================= -->
-                <Grid x:Name="SettingsOverlay" Visibility="Collapsed" Opacity="0">
-                    <!-- Dark/Theme frosted backdrop -->
-                    <Border Background="{DynamicResource ThemeModalBackdrop}" CornerRadius="26" MouseLeftButtonDown="CloseSettingsDialog_Click"/>
-
-                    <!-- Settings Modal Container -->
-                    <Border x:Name="SettingsModalBorder" Width="660" Height="368" HorizontalAlignment="Center" VerticalAlignment="Center"
-                            Background="{DynamicResource ThemeModalBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1.2"
-                            CornerRadius="20" Padding="16,14,16,14">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto"/>
-                                <RowDefinition Height="*"/>
-                            </Grid.RowDefinitions>
-
-                            <!-- Modal Header -->
-                            <Grid Grid.Row="0" Margin="4,0,4,12">
-                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="8" Width="28" Height="28" Margin="0,0,10,0">
-                                        <TextBlock Text="&#xE713;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="14" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                    </Border>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="НАСТРОЙКИ И КАСТОМИЗАЦИЯ" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            <Border Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="6" Padding="6,1.5" Margin="8,0,0,0" VerticalAlignment="Center">
-                                                <TextBlock x:Name="SettingsVersionText" Text="v1.3.0" Foreground="#8EA2FF" FontSize="9.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                            </Border>
-                                        </StackPanel>
-                                        <TextBlock Text="Изменения применяются мгновенно и сохраняются автоматически" FontSize="10.5" Foreground="{DynamicResource ThemeTextMuted}" Margin="0,1,0,0"/>
-                                    </StackPanel>
-                                </StackPanel>
-
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                                    <Border Height="28" Background="{DynamicResource ThemeInnerBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1" CornerRadius="8"
-                                            Padding="10,0" Margin="0,0,6,0" Cursor="Hand" MouseLeftButtonDown="SettingsReset_Click" ToolTip="Сбросить настройки по умолчанию">
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="&#xE72C;" FontFamily="{StaticResource FluentIconFont}" Foreground="{DynamicResource ThemeTextSecondary}" FontSize="10.5" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                                            <TextBlock Text="Сброс" Foreground="{DynamicResource ThemeTextPrimary}" FontSize="10.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <Button Style="{StaticResource HeaderNavIconButtonStyle}" Content="&#xE711;" FontSize="11" Width="28" Height="28"
-                                            Click="CloseSettingsDialog_Click" ToolTip="Закрыть"/>
-                                </StackPanel>
-                            </Grid>
-
-                            <!-- Two-Column Settings Layout: Left Category Rail + Right Content -->
-                            <Grid Grid.Row="1">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="156"/>
-                                    <ColumnDefinition Width="*"/>
-                                </Grid.ColumnDefinitions>
-
-                                <!-- Category Sidebar -->
-                                <Border Grid.Column="0" Background="{DynamicResource ThemeRailBg}" BorderBrush="{DynamicResource ThemeCardBorder}" BorderThickness="1"
-                                        CornerRadius="12" Padding="6" Margin="0,0,12,0">
-                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                    <StackPanel x:Name="SettingsNavRail">
-                                        <Button x:Name="SettingsCatBtn0" Tag="0" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE790;" FontFamily="{StaticResource FluentIconFont}" Foreground="#8EA2FF" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Внешний вид" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn1" Tag="1" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE9E9;" FontFamily="{StaticResource FluentIconFont}" Foreground="#5AC8FA" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Пилюля и волна" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn2" Tag="2" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE916;" FontFamily="{StaticResource FluentIconFont}" Foreground="#30D158" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Поведение" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn3" Tag="3" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF9F0A" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Модули и ПК" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn4" Tag="4" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE7C8;" FontFamily="{StaticResource FluentIconFont}" Foreground="#FF6482" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Захват и запись" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn5" Tag="5" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE8A9;" FontFamily="{StaticResource FluentIconFont}" Foreground="#BF5AF2" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Конструктор" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn6" Tag="6" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0,0,0,3">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE83D;" FontFamily="{StaticResource FluentIconFont}" Foreground="#30D158" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="HAPP VPN" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button x:Name="SettingsCatBtn7" Tag="7" Click="SettingsCategory_Click"
-                                                Style="{StaticResource ModernTileButtonStyle}" Height="30" Padding="10,0" Margin="0">
-                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                                <TextBlock Text="&#xE895;" FontFamily="{StaticResource FluentIconFont}" Foreground="#5AC8FA" FontSize="12" Width="18" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                                                <TextBlock Text="Синхронизация" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                    </ScrollViewer>
-                                </Border>
-
-                                <!-- Right Scrollable Controls Area -->
-                                <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                    <StackPanel x:Name="SettingsContentContainer" Margin="0,0,6,0"/>
-                                </ScrollViewer>
-                            </Grid>
                         </Grid>
                     </Border>
                 </Grid>

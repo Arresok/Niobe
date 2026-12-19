@@ -42,12 +42,32 @@ namespace Niobe
             ShelfTabView.Visibility = (index == 2) ? Visibility.Visible : Visibility.Collapsed;
             ControlsTabView.Visibility = (index == 3) ? Visibility.Visible : Visibility.Collapsed;
             if (TimerTabView != null) TimerTabView.Visibility = (index == 4) ? Visibility.Visible : Visibility.Collapsed;
+            if (WeatherTabView != null) WeatherTabView.Visibility = (index == 5) ? Visibility.Visible : Visibility.Collapsed;
+            if (ToolsTabView != null) ToolsTabView.Visibility = (index == 6) ? Visibility.Visible : Visibility.Collapsed;
 
             HighlightTabButton(TabMainBtn, index == 0);
             HighlightTabButton(TabClipboardBtn, index == 1);
             HighlightTabButton(TabShelfBtn, index == 2);
             HighlightTabButton(TabControlsBtn, index == 3);
             if (TabTimerBtn != null) HighlightTabButton(TabTimerBtn, index == 4);
+            if (TabWeatherBtn != null) HighlightTabButton(TabWeatherBtn, index == 5);
+            if (TabToolsBtn != null) HighlightTabButton(TabToolsBtn, index == 6);
+
+            if (index != 3)
+            {
+                CloseWifiPasswordInput();
+                StopBluetoothNearbyScan();
+            }
+
+            if (index == 6)
+            {
+                if (_hWnd != IntPtr.Zero) Win32.SetActivatable(_hWnd, true);
+            }
+            else if (!_isWifiPasswordOpen && _hWnd != IntPtr.Zero)
+            {
+                Keyboard.ClearFocus();
+                Win32.SetActivatable(_hWnd, false);
+            }
 
             if (index == 0)
             {
@@ -62,10 +82,23 @@ namespace Niobe
                 }
                 _ = _clipboardService.RefreshAsync();
             }
+            else if (index == 3)
+            {
+                OnControlsTabOpened();
+            }
             else if (index == 4)
             {
                 RenderTimerPresets();
                 UpdateTimerTabUI();
+            }
+            else if (index == 5)
+            {
+                RenderWeatherUI();
+                _ = RefreshWeatherAsync(force: false);
+            }
+            else if (index == 6)
+            {
+                OnToolsTabOpened();
             }
 
             UpdateRenderLoopState();
@@ -88,14 +121,9 @@ namespace Niobe
             }
         }
 
-        private void TabChat_Click(object sender, RoutedEventArgs e) =>
-            ShowTemporaryStatus("Ассистент: Niobe AI готов к работе");
+        private void TabTools_Click(object sender, RoutedEventArgs e) => SwitchTab(6);
 
-        private void TabNotes_Click(object sender, RoutedEventArgs e) =>
-            ShowTemporaryStatus("Заметки: быстрое сохранение заметок");
-
-        private void TabWeather_Click(object sender, RoutedEventArgs e) =>
-            ShowTemporaryStatus("Погода: +8°C, Ясно");
+        private void TabWeather_Click(object sender, RoutedEventArgs e) => SwitchTab(5);
 
         #endregion
 
@@ -228,6 +256,23 @@ namespace Niobe
                 MicrophoneDeviceId: _settings.RecordMicDeviceId,
                 MicrophoneGain: _settings.RecordMicGain);
 
+        private static async Task<bool> TrySetClipboardImageAsync(BitmapSource bmp)
+        {
+            for (int attempt = 0; attempt < 6; attempt++)
+            {
+                try
+                {
+                    Clipboard.SetImage(bmp);
+                    return true;
+                }
+                catch
+                {
+                    await Task.Delay(40);
+                }
+            }
+            return false;
+        }
+
         private async Task LaunchNiobeCaptureAsync(CaptureOverlayMode mode)
         {
             if (_isCaptureInProgress) return;
@@ -271,7 +316,7 @@ namespace Niobe
                 case CaptureOverlayAction.Copied:
                     if (result.CroppedBitmap != null)
                     {
-                        try { Clipboard.SetImage(result.CroppedBitmap); } catch { }
+                        await TrySetClipboardImageAsync(result.CroppedBitmap);
                         try { SystemSounds.Asterisk.Play(); } catch { }
                     }
                     break;
@@ -279,7 +324,7 @@ namespace Niobe
                 case CaptureOverlayAction.Saved:
                     if (result.CroppedBitmap != null)
                     {
-                        try { Clipboard.SetImage(result.CroppedBitmap); } catch { }
+                        await TrySetClipboardImageAsync(result.CroppedBitmap);
                         try { SystemSounds.Asterisk.Play(); } catch { }
                         ShowInfoBanner($"Снимок сохранён: {Path.GetFileName(result.SavedFilePath ?? "PNG")}", isError: false, durationSeconds: 4.5);
                     }
@@ -426,21 +471,22 @@ namespace Niobe
                     string fullPath = Path.Combine(screenshotsDir, $"Снимок экрана {timestamp}.png");
                     screenBmp.Save(fullPath, System.Drawing.Imaging.ImageFormat.Png);
 
+                    BitmapSource wpfBmp;
                     IntPtr hBitmap = screenBmp.GetHbitmap();
                     try
                     {
-                        var wpfBmp = Imaging.CreateBitmapSourceFromHBitmap(
+                        wpfBmp = Imaging.CreateBitmapSourceFromHBitmap(
                             hBitmap,
                             IntPtr.Zero,
                             Int32Rect.Empty,
                             BitmapSizeOptions.FromEmptyOptions());
                         wpfBmp.Freeze();
-                        Clipboard.SetImage(wpfBmp);
                     }
                     finally
                     {
                         Win32.DeleteObject(hBitmap);
                     }
+                    await TrySetClipboardImageAsync(wpfBmp);
                 }
 
                 try { SystemSounds.Asterisk.Play(); } catch { }
@@ -563,38 +609,6 @@ namespace Niobe
             catch { }
         }
 
-        private void ToggleWifi_Click(object sender, RoutedEventArgs e)
-        {
-            try { Process.Start(new ProcessStartInfo("ms-settings:network-wifi") { UseShellExecute = true }); }
-            catch { }
-        }
-
-        private void ToggleBluetooth_Click(object sender, RoutedEventArgs e)
-        {
-            try { Process.Start(new ProcessStartInfo("ms-settings:bluetooth") { UseShellExecute = true }); }
-            catch { }
-        }
-
-        private void ToggleTheme_Click(object sender, RoutedEventArgs e)
-        {
-            var presets = NiobeSettingsService.ThemePresets;
-            int idx = -1;
-            for (int i = 0; i < presets.Length; i++)
-            {
-                if (string.Equals(presets[i].Key, _settings.ThemePreset, StringComparison.OrdinalIgnoreCase))
-                {
-                    idx = i;
-                    break;
-                }
-            }
-            int nextIdx = (idx + 1) % presets.Length;
-            _settings.ThemePreset = presets[nextIdx].Key;
-            _settingsService.Save();
-            ApplySettingsToUI();
-        }
-
-        private void LockPC_Click(object sender, RoutedEventArgs e) => Win32.LockWorkStation();
-
         #endregion
 
         #region HAPP VPN Controls & Error Handling
@@ -661,13 +675,13 @@ namespace Niobe
 
         private void VpnOpenSettings_Click(object sender, RoutedEventArgs e)
         {
-            OpenSettingsDialog(6);
+            OpenSettingsDialog(SETTINGS_CAT_VPN);
         }
 
         private void VpnOpenSettings_Click(object sender, MouseButtonEventArgs e)
         {
             e.Handled = true;
-            OpenSettingsDialog(6);
+            OpenSettingsDialog(SETTINGS_CAT_VPN);
         }
 
         private void VpnInstallHapp_Click(object sender, MouseButtonEventArgs e)
@@ -860,7 +874,7 @@ namespace Niobe
                 emptyPrompt.MouseLeftButtonDown += (s, e) =>
                 {
                     e.Handled = true;
-                    OpenSettingsDialog(6);
+                    OpenSettingsDialog(SETTINGS_CAT_VPN);
                 };
                 VpnServerItemsPanel.Children.Add(emptyPrompt);
                 return;

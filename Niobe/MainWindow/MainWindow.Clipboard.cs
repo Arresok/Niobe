@@ -101,8 +101,7 @@ namespace Niobe
         private void ToggleClipboardFromWinV()
         {
             if (_isExpanded && _activeTabIndex == 1 &&
-                (SourcesMixerOverlay == null || SourcesMixerOverlay.Visibility != Visibility.Visible) &&
-                (SettingsOverlay == null || SettingsOverlay.Visibility != Visibility.Visible))
+                (SourcesMixerOverlay == null || SourcesMixerOverlay.Visibility != Visibility.Visible))
             {
                 CollapseNiobe();
                 return;
@@ -115,12 +114,6 @@ namespace Niobe
                 SourcesMixerOverlay.BeginAnimation(OpacityProperty, null);
                 SourcesMixerOverlay.Visibility = Visibility.Collapsed;
                 SourcesMixerOverlay.Opacity = 0.0;
-            }
-            if (SettingsOverlay != null && SettingsOverlay.Visibility == Visibility.Visible)
-            {
-                SettingsOverlay.BeginAnimation(OpacityProperty, null);
-                SettingsOverlay.Visibility = Visibility.Collapsed;
-                SettingsOverlay.Opacity = 0.0;
             }
 
             _clipboardDirty = true;
@@ -201,6 +194,9 @@ namespace Niobe
 
             foreach (var entry in entries)
             {
+                if (entry.IsImage && !entry.HasImage) continue;
+                if (!entry.IsImage && string.IsNullOrWhiteSpace(entry.Text)) continue;
+
                 var cardBorder = new Border
                 {
                     Background = cardBg,
@@ -596,7 +592,7 @@ namespace Niobe
 
         private void OpenImagePreview(UIElement sourceEl, string imagePath, int width, int height)
         {
-            int decodeW = width > 1280 ? 1280 : 0;
+            int decodeW = width > 3840 ? 3840 : 0;
             var bmp = ClipboardHistoryService.DecodeBitmapFromFile(imagePath, decodeW);
             if (bmp == null) return;
 
